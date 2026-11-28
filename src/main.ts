@@ -7,6 +7,11 @@ import {
 } from '@tradecanvas/chart';
 import { ChartWidget } from '@tradecanvas/chart/widget';
 import { createSupplyDemandOverlay } from './ict3/supply-demand-overlay.ts';
+import { createReferenceOrderBlockOverlay } from './ict3/reference-order-blocks-overlay.ts';
+import {
+  DEFAULT_REFERENCE_ORDER_BLOCK_SETTINGS,
+  type ReferenceOrderBlockSettings,
+} from './ict3/reference-order-blocks.ts';
 
 // The pairs the symbol search opens with. With names, kinds and exchanges the
 // search shows them in rows with tabs; plain tickers ('BTCUSDT') work too.
@@ -22,6 +27,11 @@ const PAIRS: SymbolInfo[] = [
   { symbol: 'LINKUSDT', description: 'Chainlink / Tether', type: 'crypto', exchange: 'Binance' },
   { symbol: 'AVAXUSDT', description: 'Avalanche / Tether', type: 'crypto', exchange: 'Binance' },
 ];
+
+function nextSettingValue<T extends string | number>(current: T, choices: readonly T[]): T {
+  const currentIndex = choices.indexOf(current);
+  return choices[(currentIndex + 1) % choices.length] ?? current;
+}
 
 // The watchlist panel takes room beside the chart: open it only on screens wide enough.
 const WIDE_SCREEN_PX = 1024;
@@ -75,6 +85,12 @@ const baseLayerOverlay: OverlayPlugin = {
   },
 };
 const ict3SupplyDemandOverlay = createSupplyDemandOverlay({ lookbackDays: 3 });
+const referenceOrderBlockSettings: ReferenceOrderBlockSettings = {
+  ...DEFAULT_REFERENCE_ORDER_BLOCK_SETTINGS,
+};
+const referenceOrderBlockOverlay = createReferenceOrderBlockOverlay(referenceOrderBlockSettings);
+// Show the reference-style internal OBs by default; the toolbar can switch them off.
+referenceOrderBlockOverlay.enabled = true;
 
 const widget = new ChartWidget(container, {
   // Binance's public market data: history over REST, live bars over a WebSocket.
@@ -97,6 +113,7 @@ const widget = new ChartWidget(container, {
     chart.addIndicator('ema', { period: 50 });
     chart.addIndicator('rsi', { period: 14 });
     chart.plugins.register({ kind: 'overlay', plugin: ict3SupplyDemandOverlay });
+    chart.plugins.register({ kind: 'overlay', plugin: referenceOrderBlockOverlay });
     // Keep the Base proof label on top if its price point overlaps an ICT 3 zone.
     chart.plugins.register({ kind: 'overlay', plugin: baseLayerOverlay });
 
@@ -125,26 +142,127 @@ const widget = new ChartWidget(container, {
             chart.requestRender();
           },
         },
+        {
+          label: 'Reference-style Order Blocks',
+          checked: referenceOrderBlockOverlay.enabled,
+          onSelect: () => {
+            referenceOrderBlockOverlay.enabled = !referenceOrderBlockOverlay.enabled;
+            chart.requestRender();
+          },
+        },
+        {
+          label: 'Internal OBs (5-bar default)',
+          checked: referenceOrderBlockSettings.showInternal,
+          onSelect: () => {
+            referenceOrderBlockSettings.showInternal = !referenceOrderBlockSettings.showInternal;
+            chart.requestRender();
+          },
+        },
+        {
+          label: 'Swing OBs (50-bar default)',
+          checked: referenceOrderBlockSettings.showSwing,
+          onSelect: () => {
+            referenceOrderBlockSettings.showSwing = !referenceOrderBlockSettings.showSwing;
+            chart.requestRender();
+          },
+        },
       ],
     });
 
-    if (ictDropdown) {
+    const obSettingsDropdown = w.addToolbarDropdown({
+      id: 'ict-ob-settings',
+      label: 'ICT Order Block Settings',
+      text: 'OB Settings',
+      side: 'right',
+      items: () => [
+        {
+          label: `Internal structure length: ${referenceOrderBlockSettings.internalLength} (cycle)`,
+          onSelect: () => {
+            referenceOrderBlockSettings.internalLength = nextSettingValue(
+              referenceOrderBlockSettings.internalLength, [3, 5, 8, 13],
+            );
+            chart.requestRender();
+          },
+        },
+        {
+          label: `Swing structure length: ${referenceOrderBlockSettings.swingLength} (cycle)`,
+          onSelect: () => {
+            referenceOrderBlockSettings.swingLength = nextSettingValue(
+              referenceOrderBlockSettings.swingLength, [20, 50, 100],
+            );
+            chart.requestRender();
+          },
+        },
+        {
+          label: `Order blocks per type: ${referenceOrderBlockSettings.maxOrderBlocks} (cycle)`,
+          onSelect: () => {
+            referenceOrderBlockSettings.maxOrderBlocks = nextSettingValue(
+              referenceOrderBlockSettings.maxOrderBlocks, [3, 5, 10],
+            );
+            chart.requestRender();
+          },
+        },
+        {
+          label: `Volatility filter: ${referenceOrderBlockSettings.volatilityFilter === 'atr' ? 'ATR (200)' : 'Mean range'} (cycle)`,
+          onSelect: () => {
+            referenceOrderBlockSettings.volatilityFilter = nextSettingValue(
+              referenceOrderBlockSettings.volatilityFilter, ['atr', 'mean-range'],
+            );
+            chart.requestRender();
+          },
+        },
+        {
+          label: `Mitigation source: ${referenceOrderBlockSettings.mitigationSource === 'high-low' ? 'High/Low' : 'Close'} (cycle)`,
+          onSelect: () => {
+            referenceOrderBlockSettings.mitigationSource = nextSettingValue(
+              referenceOrderBlockSettings.mitigationSource, ['high-low', 'close'],
+            );
+            chart.requestRender();
+          },
+        },
+        {
+          label: `Fill opacity: ${referenceOrderBlockSettings.fillOpacityPercent}% (cycle)`,
+          onSelect: () => {
+            referenceOrderBlockSettings.fillOpacityPercent = nextSettingValue(
+              referenceOrderBlockSettings.fillOpacityPercent, [10, 20, 30],
+            );
+            chart.requestRender();
+          },
+        },
+        {
+          label: `Color style: ${referenceOrderBlockSettings.colorStyle} (cycle)`,
+          onSelect: () => {
+            referenceOrderBlockSettings.colorStyle = nextSettingValue(
+              referenceOrderBlockSettings.colorStyle, ['colored', 'monochrome'],
+            );
+            chart.requestRender();
+          },
+        },
+      ],
+    });
+
+    if (ictDropdown || obSettingsDropdown) {
       // The widget's public API creates a native toolbar dropdown. Place that
       // native control immediately before the built-in Unnamed/layout control.
       const layoutButton = container.querySelector('[data-role="layouts"]');
-      layoutButton?.before(ictDropdown.element);
+      if (ictDropdown) layoutButton?.before(ictDropdown.element);
+      if (obSettingsDropdown) layoutButton?.before(obSettingsDropdown.element);
 
-      // Scope the active-green menu-row styling to ICT Layers only.
+      // Scope the active-green menu-row styling to the custom ICT menus.
       dropdownObserver = new MutationObserver(() => {
         container.classList.toggle(
           'ict-layers-menu-open',
-          ictDropdown.element.getAttribute('aria-expanded') === 'true',
+          ictDropdown?.element.getAttribute('aria-expanded') === 'true' ||
+          obSettingsDropdown?.element.getAttribute('aria-expanded') === 'true',
         );
       });
-      dropdownObserver.observe(ictDropdown.element, {
-        attributes: true,
-        attributeFilter: ['aria-expanded'],
-      });
+      for (const dropdown of [ictDropdown, obSettingsDropdown]) {
+        if (!dropdown) continue;
+        dropdownObserver.observe(dropdown.element, {
+          attributes: true,
+          attributeFilter: ['aria-expanded'],
+        });
+      }
     }
 
     if (window.innerWidth >= WIDE_SCREEN_PX) w.openPanel('watchlist');

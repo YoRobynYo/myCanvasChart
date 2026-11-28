@@ -13,7 +13,8 @@ body {
 }
 
 /* Match the built-in Unnamed/layout dropdown's text-button treatment. */
-#chart .tcw-host-btn[data-host-button='ict-layers']::after {
+#chart .tcw-host-btn[data-host-button='ict-layers']::after,
+#chart .tcw-host-btn[data-host-button='ict-ob-settings']::after {
   content: '';
   width: 6px;
   height: 6px;
