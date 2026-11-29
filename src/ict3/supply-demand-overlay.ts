@@ -175,11 +175,6 @@ function drawZone(
   ctx.fillStyle = colors.fill;
   ctx.fillRect(startX, top, endX - startX, height);
 
-  const sideLabel = zone.side === 'demand' ? 'DEMAND' : 'SUPPLY';
-  const labelWidth = Math.ceil(ctx.measureText(sideLabel).width + 10);
-  const labelX = startX + Math.max(0, (endX - startX - labelWidth) / 2);
-  drawTag(ctx, sideLabel, labelX, top + height / 2, colors.text, placedLabels);
-
   drawZoneStepMarkers(ctx, zone, scale, data, colors.text, placedLabels);
   if (!showStatus || zone.phase === 'invalidated' || zone.phase === 'trade-candidate') return;
   const anchorIndex = Math.min(phaseAnchor(zone), visibleTo);

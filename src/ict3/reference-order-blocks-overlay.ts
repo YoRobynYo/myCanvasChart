@@ -13,10 +13,6 @@ import {
   type ReferenceOrderBlockSettings,
   type ReferenceStructureKind,
 } from './reference-order-blocks.ts';
-import { placeLabelTop, type LabelBox } from './label-layout.ts';
-
-const TAG_FONT = '600 10px system-ui, -apple-system, "Segoe UI", sans-serif';
-const TAG_COLORS = { demand: '#fecaca', supply: '#a7f3d0' };
 
 const COLORED: Record<ReferenceStructureKind, Record<ReferenceDirection, string>> = {
   internal: { bullish: '#3179f5', bearish: '#f77c80' },
@@ -51,7 +47,6 @@ function drawBlock(
   visibleFrom: number,
   visibleTo: number,
   settings: ReferenceOrderBlockSettings,
-  placedLabels: LabelBox[],
 ): void {
   if (block.sourceIndex > visibleTo || block.breakIndex > visibleTo) return;
   const startX = scale.indexToX(Math.max(block.sourceIndex, visibleFrom));
@@ -68,27 +63,6 @@ function drawBlock(
   );
   // Reference OBs use a soft filled region without a visible box border.
   ctx.fillRect(startX, top, endX - startX, height);
-
-  const label = block.direction === 'bullish' ? 'DEMAND' : 'SUPPLY';
-  const paddingX = 5;
-  const labelWidth = Math.ceil(ctx.measureText(label).width + paddingX * 2);
-  const labelHeight = 16;
-  const left = Math.max(2, Math.min(startX + 4, ctx.canvas.width - labelWidth - 2));
-  const labelTop = placeLabelTop(
-    left,
-    top + height / 2 - labelHeight / 2,
-    labelWidth,
-    labelHeight,
-    ctx.canvas.height,
-    placedLabels,
-  );
-  placedLabels.push({ left, top: labelTop, width: labelWidth, height: labelHeight });
-  ctx.fillStyle = 'rgba(8, 12, 18, 0.9)';
-  ctx.fillRect(left, labelTop, labelWidth, labelHeight);
-  ctx.fillStyle = block.direction === 'bullish' ? TAG_COLORS.demand : TAG_COLORS.supply;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(label, left + paddingX, labelTop + labelHeight / 2);
 }
 
 export function createReferenceOrderBlockOverlay(
@@ -114,7 +88,6 @@ export function createReferenceOrderBlockOverlay(
       const latestTime = candles.at(-1)?.time ?? 0;
       const cutoff = latestTime - settings.lookbackDays * 24 * 60 * 60 * 1000;
       const maxBlocks = Math.max(1, Math.floor(settings.maxOrderBlocks));
-      const placedLabels: LabelBox[] = [];
       const blocks = analyzeReferenceOrderBlocks(candles, settings).filter((block) => {
         const breakCandle = candles[block.breakIndex];
         if (!breakCandle || !isWithinLondonSession(breakCandle.time, sessionWindow)) return false;
@@ -122,12 +95,11 @@ export function createReferenceOrderBlockOverlay(
       });
 
       ctx.save();
-      ctx.font = TAG_FONT;
       for (const kind of ['swing', 'internal'] as const) {
         const selected = blocks.filter((block) => block.kind === kind).slice(-maxBlocks);
         for (const block of selected) {
           if (candles[block.sourceIndex]?.time < cutoff) continue;
-          drawBlock(ctx, block, scale, visibleFrom, visibleTo, settings, placedLabels);
+          drawBlock(ctx, block, scale, visibleFrom, visibleTo, settings);
         }
       }
       ctx.restore();
