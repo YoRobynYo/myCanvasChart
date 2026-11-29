@@ -158,6 +158,62 @@ test('does not confirm on a forming candle that temporarily crosses the trigger 
   assert.equal(failed.candidateIndex, undefined);
 });
 
+test('expires a retest after three completed candles without a trigger', () => {
+  const bars = [
+    ...demandSetup(),
+    bar(5, 12.5, 12.7, 10.5, 11), // retest
+    bar(6, 12, 12.4, 11.6, 12.1), // does not return to the zone
+    bar(7, 12.1, 12.5, 11.6, 12),
+    bar(8, 12, 12.3, 11.6, 12.1), // third completed candle without a trigger
+  ];
+  const zone = analyzeSupplyDemandWithStructure(bars, options).zones[0];
+  assert.ok(zone);
+  assert.equal(zone.retestIndex, 5);
+  assert.equal(zone.phase, 'expired');
+  assert.equal(zone.expiredIndex, 8);
+  assert.equal(zone.expiredReason, 'trigger-timeout');
+});
+
+test('expires a pending demand retest on an opposite structure break before the zone far edge is breached', () => {
+  const bars = demandSetup();
+  bars[4] = bar(4, 10, 13.2, 10.6, 13); // keep the zone far edge below the later swing
+  bars.push(
+    bar(5, 11.3, 11.4, 10.5, 10.8), // retest; also starts a higher swing low
+    bar(6, 11.2, 11.4, 10.8, 11), // confirms the 10.5 swing low
+    bar(7, 11, 11.3, 10, 10.2), // bearish close through that swing, still above zone low
+  );
+  const result = analyzeSupplyDemandWithStructure(bars, options);
+  const zone = result.zones[0];
+  assert.ok(zone);
+  assert.equal(zone.phase, 'expired');
+  assert.equal(zone.retestIndex, 5);
+  assert.equal(zone.expiredIndex, 7);
+  assert.equal(zone.expiredReason, 'opposite-structure-break');
+  assert.equal(zone.invalidatedIndex, undefined);
+  assert.ok(result.structureBreaks.some((event) =>
+    event.direction === 'bearish' && event.index === 7 && event.label === 'CHoCH'));
+});
+
+test('expires a pending supply retest on a bullish structure break before the zone far edge is breached', () => {
+  const bars = [
+    ...supplySetup(),
+    bar(5, 9.8, 10.5, 8.5, 10.2), // retest
+    bar(6, 10, 10.8, 9.8, 10.5), // starts a lower swing high inside the zone
+    bar(7, 10.5, 10.6, 9.9, 10.4), // confirms the 10.8 swing high
+    bar(8, 10.4, 11.1, 10.3, 10.9), // bullish close through it, still inside the zone
+  ];
+  const result = analyzeSupplyDemandWithStructure(bars, options);
+  const zone = result.zones[0];
+  assert.ok(zone);
+  assert.equal(zone.phase, 'expired');
+  assert.equal(zone.retestIndex, 5);
+  assert.equal(zone.expiredIndex, 8);
+  assert.equal(zone.expiredReason, 'opposite-structure-break');
+  assert.equal(zone.invalidatedIndex, undefined);
+  assert.ok(result.structureBreaks.some((event) =>
+    event.direction === 'bullish' && event.index === 8 && event.label === 'CHoCH'));
+});
+
 test('accepts a qualifying long lower wick as a demand trigger', () => {
   const bars = [
     ...demandSetup(),

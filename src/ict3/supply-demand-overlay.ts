@@ -33,6 +33,7 @@ const ACTIVE_PHASES: Record<ZonePhase, string> = {
   'awaiting-candidate': 'WAITING CONFIRMATION',
   'trade-candidate': 'TRADE CANDIDATE',
   invalidated: 'INVALIDATED',
+  expired: 'EXPIRED',
 };
 
 function drawTag(
@@ -108,12 +109,14 @@ function drawZoneStepMarkers(
     if (!candle || !isWithinLondonSession(candle.time)) continue;
     const isRetest = step.label === 'RETEST';
     const isTrigger = step.label === 'TRIGGER';
+    const faded = zone.phase === 'invalidated' || zone.phase === 'expired';
     const edgePrice = zone.side === 'supply' ? candle.high : candle.low;
     const edgeY = scale.priceToY(edgePrice);
     const x = scale.indexToX(step.index);
     const pointY = isTrigger ? scale.priceToY(candle.close) : edgeY;
     const emphasizedMarker = isRetest || isTrigger;
     ctx.save();
+    if (faded) ctx.globalAlpha = 0.35;
     ctx.beginPath();
     ctx.fillStyle = color;
     ctx.arc(x, pointY, emphasizedMarker ? 4 : 3, 0, Math.PI * 2);
@@ -127,7 +130,10 @@ function drawZoneStepMarkers(
     const labelWidth = Math.ceil(ctx.measureText(step.label).width + 10);
     const labelX = Math.max(2, x - labelWidth / 2);
     const labelY = scale.priceToY(candle.high) - 18;
+    ctx.save();
+    if (faded) ctx.globalAlpha = 0.35;
     drawTag(ctx, step.label, labelX, labelY, color, placedLabels, true);
+    ctx.restore();
   }
 }
 
@@ -160,7 +166,7 @@ function drawZone(
   const visibleTo = Math.min(data.length - 1, Math.ceil(scale.visible.to));
   if (zone.startIndex > visibleTo) return;
 
-  const terminalIndex = zone.candidateIndex ?? zone.invalidatedIndex;
+  const terminalIndex = zone.candidateIndex ?? zone.invalidatedIndex ?? zone.expiredIndex;
   const startX = scale.indexToX(Math.max(zone.startIndex, visibleFrom));
   const endIndex = Math.min(terminalIndex ?? visibleTo, visibleTo);
   const endX = scale.indexToX(endIndex) + scale.barWidth / 2 + scale.barWidth * RIGHT_EXTEND_BARS;
@@ -174,7 +180,8 @@ function drawZone(
   ctx.fillRect(startX, top, endX - startX, height);
 
   drawZoneStepMarkers(ctx, zone, scale, data, colors.text, placedLabels);
-  if (!showStatus || zone.phase === 'invalidated' || zone.phase === 'trade-candidate') return;
+  if (!showStatus || zone.phase === 'invalidated' || zone.phase === 'expired' ||
+      zone.phase === 'trade-candidate') return;
   const anchorIndex = Math.min(phaseAnchor(zone), visibleTo);
   const anchorX = scale.indexToX(anchorIndex);
   const anchorY = top - 10;
@@ -211,7 +218,7 @@ export function createSupplyDemandOverlay(
         .slice(-MAX_VISIBLE_STRUCTURE_BREAKS);
       const latestBySide = new Map<SupplyDemandZone['side'], SupplyDemandZone>();
       for (const zone of zones) {
-        if (zone.phase !== 'invalidated') latestBySide.set(zone.side, zone);
+        if (zone.phase !== 'invalidated' && zone.phase !== 'expired') latestBySide.set(zone.side, zone);
       }
 
       ctx.save();

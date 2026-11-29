@@ -14,7 +14,8 @@ export type ZonePhase =
   | 'awaiting-trigger'
   | 'awaiting-candidate'
   | 'trade-candidate'
-  | 'invalidated';
+  | 'invalidated'
+  | 'expired';
 
 export interface StructureBreak {
   index: number;
@@ -36,6 +37,8 @@ export interface SupplyDemandZone {
   triggerIndex?: number;
   candidateIndex?: number;
   invalidatedIndex?: number;
+  expiredIndex?: number;
+  expiredReason?: 'trigger-timeout' | 'opposite-structure-break';
   phase: ZonePhase;
 }
 
@@ -64,6 +67,8 @@ export const DEFAULT_SUPPLY_DEMAND_OPTIONS: Readonly<SupplyDemandOptions> = {
   outlierAtrPeriod: 200,
   outlierRangeAtrMultiple: 2,
 };
+
+const MAX_BARS_TO_WAIT_FOR_TRIGGER = 3;
 
 function trueRange(candle: Candle, previousClose?: number): number {
   if (previousClose === undefined) return candle.high - candle.low;
@@ -230,8 +235,13 @@ export function analyzeSupplyDemandWithStructure(
     }
 
     const candle = bars[index];
+    const breaksSwingHigh = lastSwingHigh !== undefined &&
+      candle.close > lastSwingHigh.price && !brokenHighs.has(lastSwingHigh.index);
+    const breaksSwingLow = lastSwingLow !== undefined &&
+      candle.close < lastSwingLow.price && !brokenLows.has(lastSwingLow.index);
     for (const zone of zones) {
-      if (zone.phase === 'trade-candidate' || zone.phase === 'invalidated' || index <= zone.breakIndex) continue;
+      if (zone.phase === 'trade-candidate' || zone.phase === 'invalidated' ||
+          zone.phase === 'expired' || index <= zone.breakIndex) continue;
 
       const invalidated = zone.side === 'demand'
         ? candle.low < zone.low
@@ -239,6 +249,14 @@ export function analyzeSupplyDemandWithStructure(
       if (invalidated) {
         zone.phase = 'invalidated';
         zone.invalidatedIndex = index;
+        continue;
+      }
+
+      const oppositeStructureBreak = zone.side === 'demand' ? breaksSwingLow : breaksSwingHigh;
+      if (oppositeStructureBreak) {
+        zone.phase = 'expired';
+        zone.expiredIndex = index;
+        zone.expiredReason = 'opposite-structure-break';
         continue;
       }
 
@@ -269,13 +287,20 @@ export function analyzeSupplyDemandWithStructure(
           zone.phase = 'awaiting-trigger';
         }
       }
+
+      if (zone.phase === 'awaiting-trigger' && zone.retestIndex !== undefined &&
+          index - zone.retestIndex >= MAX_BARS_TO_WAIT_FOR_TRIGGER) {
+        zone.phase = 'expired';
+        zone.expiredIndex = index;
+        zone.expiredReason = 'trigger-timeout';
+      }
     }
 
     const atr = averageTrueRange(bars, index, options.atrPeriod);
     const body = Math.abs(candle.close - candle.open);
     const displacement = atr > 0 && body >= atr * options.displacementAtrMultiple;
 
-    if (lastSwingHigh && candle.close > lastSwingHigh.price && !brokenHighs.has(lastSwingHigh.index)) {
+    if (breaksSwingHigh && lastSwingHigh) {
       brokenHighs.add(lastSwingHigh.index);
       const direction: StructureDirection = 'bullish';
       structureBreaks.push({
@@ -309,7 +334,7 @@ export function analyzeSupplyDemandWithStructure(
       }
     }
 
-    if (lastSwingLow && candle.close < lastSwingLow.price && !brokenLows.has(lastSwingLow.index)) {
+    if (breaksSwingLow && lastSwingLow) {
       brokenLows.add(lastSwingLow.index);
       const direction: StructureDirection = 'bearish';
       structureBreaks.push({
