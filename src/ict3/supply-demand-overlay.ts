@@ -42,12 +42,13 @@ function drawTag(
   y: number,
   color: string,
   placedLabels: LabelBox[],
+  aboveOnly = false,
 ): void {
   const paddingX = 5;
   const width = Math.ceil(ctx.measureText(text).width + paddingX * 2);
   const height = 16;
   const left = Math.max(2, Math.min(x, ctx.canvas.width - width - 2));
-  const top = placeLabelTop(left, y - 8, width, height, ctx.canvas.height, placedLabels);
+  const top = placeLabelTop(left, y - 8, width, height, ctx.canvas.height, placedLabels, 3, aboveOnly);
   placedLabels.push({ left, top, width, height });
   ctx.fillStyle = 'rgba(8, 12, 18, 0.9)';
   ctx.fillRect(left, top, width, height);
@@ -100,25 +101,24 @@ function drawZoneStepMarkers(
     { index: zone.triggerIndex, label: 'TRIGGER' },
     { index: zone.candidateIndex, label: 'TRADE CANDIDATE' },
   ];
-  const verticalDirection = zone.side === 'supply' ? -1 : 1;
   for (let stepIndex = 0; stepIndex < steps.length; stepIndex += 1) {
     const step = steps[stepIndex];
     if (step.index === undefined || step.index < scale.visible.from || step.index > scale.visible.to) continue;
     const candle = data[step.index];
     if (!candle || !isWithinLondonSession(candle.time)) continue;
+    const isRetest = step.label === 'RETEST';
     const isTrigger = step.label === 'TRIGGER';
     const edgePrice = zone.side === 'supply' ? candle.high : candle.low;
     const edgeY = scale.priceToY(edgePrice);
     const x = scale.indexToX(step.index);
-    const pointY = isTrigger
-      ? scale.priceToY(candle.close)
-      : edgeY + verticalDirection * 2;
+    const pointY = isTrigger ? scale.priceToY(candle.close) : edgeY;
+    const emphasizedMarker = isRetest || isTrigger;
     ctx.save();
     ctx.beginPath();
     ctx.fillStyle = color;
-    ctx.arc(x, pointY, isTrigger ? 4 : 3, 0, Math.PI * 2);
+    ctx.arc(x, pointY, emphasizedMarker ? 4 : 3, 0, Math.PI * 2);
     ctx.fill();
-    if (isTrigger) {
+    if (emphasizedMarker) {
       ctx.strokeStyle = 'rgba(8, 12, 18, 0.95)';
       ctx.lineWidth = 1.5;
       ctx.stroke();
@@ -126,10 +126,8 @@ function drawZoneStepMarkers(
     ctx.restore();
     const labelWidth = Math.ceil(ctx.measureText(step.label).width + 10);
     const labelX = Math.max(2, x - labelWidth / 2);
-    const labelY = isTrigger
-      ? scale.priceToY(candle.high) - 12
-      : edgeY + verticalDirection * (14 + stepIndex * 14);
-    drawTag(ctx, step.label, labelX, labelY, color, placedLabels);
+    const labelY = scale.priceToY(candle.high) - 18;
+    drawTag(ctx, step.label, labelX, labelY, color, placedLabels, true);
   }
 }
 

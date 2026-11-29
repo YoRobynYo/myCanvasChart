@@ -240,3 +240,11 @@ test('stacks overlapping chart tags vertically while leaving separated tags in p
   assert.equal(placeLabelTop(100, 50, 35, 16, 200, placed), 50);
   assert.equal(placeLabelTop(20, 2, 40, 16, 60, [{ left: 20, top: 2, width: 40, height: 16 }]), 21);
 });
+
+test('stacks candle marker labels upward when they must remain above the candle', () => {
+  const placed = [
+    { left: 20, top: 50, width: 40, height: 16 },
+    { left: 20, top: 31, width: 40, height: 16 },
+  ];
+  assert.equal(placeLabelTop(25, 50, 35, 16, 200, placed, 3, true), 12);
+});

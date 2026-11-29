@@ -5,7 +5,7 @@ export interface LabelBox {
   height: number;
 }
 
-/** Choose a label row without overlapping already placed labels; prefer above. */
+/** Choose a label row without overlap; optionally constrain stacking above. */
 export function placeLabelTop(
   left: number,
   preferredTop: number,
@@ -14,6 +14,7 @@ export function placeLabelTop(
   canvasHeight: number,
   placedLabels: readonly LabelBox[],
   gap = 3,
+  aboveOnly = false,
 ): number {
   const minTop = 2;
   const maxTop = Math.max(minTop, canvasHeight - height - 2);
@@ -31,7 +32,9 @@ export function placeLabelTop(
   for (let row = 0; row <= maxRows; row += 1) {
     const candidates = row === 0
       ? [baseTop]
-      : [baseTop - row * rowStep, baseTop + row * rowStep];
+      : aboveOnly
+        ? [baseTop - row * rowStep]
+        : [baseTop - row * rowStep, baseTop + row * rowStep];
     for (const top of candidates) {
       if (top >= minTop && top <= maxTop && !overlaps(top)) return top;
     }
