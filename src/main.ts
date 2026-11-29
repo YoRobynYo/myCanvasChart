@@ -120,7 +120,7 @@ const londonSessionWindow = loadLondonSessionWindow();
 const referenceOrderBlockSettings: ReferenceOrderBlockSettings = {
   ...DEFAULT_REFERENCE_ORDER_BLOCK_SETTINGS,
 };
-const ict3SupplyDemandOverlay = createSupplyDemandOverlay({ lookbackDays: 3 }, londonSessionWindow);
+const ict3SupplyDemandOverlay = createSupplyDemandOverlay({ lookbackDays: 7 }, londonSessionWindow);
 const referenceOrderBlockOverlay = createReferenceOrderBlockOverlay(
   referenceOrderBlockSettings,
   londonSessionWindow,
