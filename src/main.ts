@@ -68,7 +68,7 @@ if (!container) throw new Error('index.html needs an element with id="chart"');
 // The label follows the latest visible candle as the user pans or zooms.
 let baseLayerEnabled = false;
 let ict3LayerEnabled = true;
-let ict3SupplyDemandEnabled = false;
+let ict3SupplyDemandEnabled = true;
 let referenceOrderBlockLayerEnabled = true;
 let ictLayersDropdown: ToolbarDropdownHandle | undefined;
 let ictSettingsButton: ToolbarButtonHandle | undefined;
