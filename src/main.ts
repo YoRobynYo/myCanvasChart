@@ -67,8 +67,6 @@ if (!container) throw new Error('index.html needs an element with id="chart"');
 // The label follows the latest visible candle as the user pans or zooms.
 let baseLayerEnabled = false;
 let ict3LayerEnabled = true;
-let ict3SupplyDemandEnabled = true;
-let referenceOrderBlockLayerEnabled = true;
 let ictLayersDropdown: ToolbarDropdownHandle | undefined;
 let ictSettingsButton: ToolbarButtonHandle | undefined;
 let disposeIctSettingsPanel: (() => void) | undefined;
@@ -123,6 +121,22 @@ const referenceOrderBlockOverlay = createReferenceOrderBlockOverlay(
   referenceOrderBlockSettings,
   londonSessionWindow,
 );
+const ict3Overlay: OverlayPlugin = {
+  descriptor: {
+    id: 'ict-3',
+    name: 'ICT 3',
+    layer: 'overlay',
+  },
+  enabled: false,
+  render(ctx, context) {
+    if (!this.enabled) return;
+    // Keep the component renderers private to the single ICT 3 chart layer.
+    referenceOrderBlockOverlay.enabled = true;
+    referenceOrderBlockOverlay.render(ctx, context);
+    ict3SupplyDemandOverlay.enabled = true;
+    ict3SupplyDemandOverlay.render(ctx, context);
+  },
+};
 
 const widget = new ChartWidget(container, {
   // Coinbase public candles via REST polling; no API key is needed.
@@ -143,19 +157,17 @@ const widget = new ChartWidget(container, {
   onReady: (chart, w) => {
     chart.addIndicator('ema', { period: 50 });
     chart.addIndicator('rsi', { period: 14 });
-    chart.plugins.register({ kind: 'overlay', plugin: ict3SupplyDemandOverlay });
-    chart.plugins.register({ kind: 'overlay', plugin: referenceOrderBlockOverlay });
+    chart.plugins.register({ kind: 'overlay', plugin: ict3Overlay });
     // Keep the Base proof label on top if its price point overlaps an ICT 3 zone.
     chart.plugins.register({ kind: 'overlay', plugin: baseLayerOverlay });
 
     const applyIctVisibility = () => {
-      ict3SupplyDemandOverlay.enabled = ict3LayerEnabled && ict3SupplyDemandEnabled;
-      referenceOrderBlockOverlay.enabled = ict3LayerEnabled && referenceOrderBlockLayerEnabled;
+      ict3Overlay.enabled = ict3LayerEnabled;
       chart.requestRender();
     };
 
     // Keep the top-level list short so ICT 6 can be added beside these layers.
-    // ICT 3 controls its child overlays; their options live in ICT 3 Settings.
+    // Keep only the two top-level layers here so ICT 6 can be added alongside them.
     ictLayersDropdown = w.addToolbarDropdown({
       id: 'ict-layers',
       label: 'ICT overlays',
@@ -195,10 +207,6 @@ const widget = new ChartWidget(container, {
       const panel = mountIctSettingsPanel(ictSettingsButton.element, {
         referenceSettings: referenceOrderBlockSettings,
         sessionWindow: londonSessionWindow,
-        isSupplyDemandEnabled: () => ict3SupplyDemandEnabled,
-        setSupplyDemandEnabled: (enabled) => { ict3SupplyDemandEnabled = enabled; },
-        isReferenceOverlayEnabled: () => referenceOrderBlockLayerEnabled,
-        setReferenceOverlayEnabled: (enabled) => { referenceOrderBlockLayerEnabled = enabled; },
         onSettingsChanged: applyIctVisibility,
         onSessionChanged: persistLondonSessionWindow,
       });
