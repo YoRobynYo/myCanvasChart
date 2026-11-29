@@ -5,7 +5,12 @@ import {
   analyzeSupplyDemandWithStructure,
   type Candle,
 } from '../../src/ict3/supply-demand.ts';
-import { isWithinLondonSession } from '../../src/ict3/session.ts';
+import {
+  formatSessionTime,
+  isValidLondonSessionWindow,
+  isWithinLondonSession,
+  parseSessionTime,
+} from '../../src/ict3/session.ts';
 import { placeLabelTop } from '../../src/ict3/label-layout.ts';
 
 const options = {
@@ -214,6 +219,19 @@ test('uses the London 07:00–16:00 session and follows daylight-saving time', (
   const summerDay = Date.UTC(2026, 5, 12);
   assert.equal(isWithinLondonSession(summerDay + 6 * 60 * 60_000), true);
   assert.equal(isWithinLondonSession(summerDay + 15 * 60 * 60_000), false);
+});
+
+test('supports a configurable London session with an inclusive start and exclusive end', () => {
+  const window = { startMinute: 8 * 60 + 30, endMinute: 15 * 60 + 30 };
+  const winterDay = Date.UTC(2026, 0, 12);
+  assert.equal(isWithinLondonSession(winterDay + 8 * 60 * 60_000 + 29 * 60_000, window), false);
+  assert.equal(isWithinLondonSession(winterDay + 8 * 60 * 60_000 + 30 * 60_000, window), true);
+  assert.equal(isWithinLondonSession(winterDay + 15 * 60 * 60_000 + 29 * 60_000, window), true);
+  assert.equal(isWithinLondonSession(winterDay + 15 * 60 * 60_000 + 30 * 60_000, window), false);
+  assert.equal(parseSessionTime('08:30'), 510);
+  assert.equal(parseSessionTime('24:00'), undefined);
+  assert.equal(formatSessionTime(930), '15:30');
+  assert.equal(isValidLondonSessionWindow({ startMinute: 900, endMinute: 480 }), false);
 });
 
 test('stacks overlapping chart tags vertically while leaving separated tags in place', () => {

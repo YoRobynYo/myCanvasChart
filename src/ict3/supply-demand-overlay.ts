@@ -9,13 +9,18 @@ import {
   type ZonePhase,
 } from './supply-demand.ts';
 import { placeLabelTop, type LabelBox } from './label-layout.ts';
-import { isWithinLondonSession } from './session.ts';
+import {
+  DEFAULT_LONDON_SESSION,
+  isWithinLondonSession,
+  type LondonSessionWindow,
+} from './session.ts';
 
 const FONT = '600 10px system-ui, -apple-system, "Segoe UI", sans-serif';
 const RIGHT_EXTEND_BARS = 3;
-// Use the user's requested visual convention: Supply boxes green, Demand boxes red.
-const SUPPLY = { fill: 'rgba(16, 185, 129, 0.06)', stroke: 'rgba(52, 211, 153, 0.42)', text: '#a7f3d0' };
-const DEMAND = { fill: 'rgba(239, 68, 68, 0.06)', stroke: 'rgba(248, 113, 113, 0.42)', text: '#fecaca' };
+// Preserve the existing color convention while matching the reference OBs'
+// softer, borderless filled regions.
+const SUPPLY = { fill: 'rgba(16, 185, 129, 0.12)', text: '#a7f3d0' };
+const DEMAND = { fill: 'rgba(239, 68, 68, 0.12)', text: '#fecaca' };
 const STRUCTURE_COLORS: Record<StructureDirection, { line: string; text: string }> = {
   bullish: { line: 'rgba(52, 211, 153, 0.62)', text: '#a7f3d0' },
   bearish: { line: 'rgba(248, 113, 113, 0.62)', text: '#fecaca' },
@@ -168,10 +173,7 @@ function drawZone(
   const top = Math.min(upperY, lowerY);
   const height = Math.max(2, Math.abs(lowerY - upperY));
   ctx.fillStyle = colors.fill;
-  ctx.strokeStyle = colors.stroke;
-  ctx.lineWidth = 1;
   ctx.fillRect(startX, top, endX - startX, height);
-  ctx.strokeRect(startX, top, endX - startX, height);
 
   const sideLabel = zone.side === 'demand' ? 'DEMAND' : 'SUPPLY';
   const labelWidth = Math.ceil(ctx.measureText(sideLabel).width + 10);
@@ -188,6 +190,7 @@ function drawZone(
 
 export function createSupplyDemandOverlay(
   layerOptions: Partial<SupplyDemandOptions> = {},
+  sessionWindow: LondonSessionWindow = DEFAULT_LONDON_SESSION,
 ): OverlayPlugin {
   return {
     descriptor: {
@@ -205,13 +208,13 @@ export function createSupplyDemandOverlay(
       const analysis = analyzeSupplyDemandWithStructure(candles, layerOptions);
       const zones = selectVisibleZones(analysis.zones.filter((zone) => {
         const breakCandle = candles[zone.breakIndex];
-        return breakCandle !== undefined && isWithinLondonSession(breakCandle.time);
+        return breakCandle !== undefined && isWithinLondonSession(breakCandle.time, sessionWindow);
       }));
       const visibleFrom = Math.max(0, Math.floor(scale.visible.from));
       const visibleTo = Math.min(candles.length - 1, Math.ceil(scale.visible.to));
       const structureBreaks = analysis.structureBreaks
         .filter((event) => event.index >= visibleFrom && event.index <= visibleTo)
-        .filter((event) => isWithinLondonSession(candles[event.index]?.time ?? Number.NaN))
+        .filter((event) => isWithinLondonSession(candles[event.index]?.time ?? Number.NaN, sessionWindow))
         .slice(-MAX_VISIBLE_STRUCTURE_BREAKS);
       const latestBySide = new Map<SupplyDemandZone['side'], SupplyDemandZone>();
       for (const zone of zones) {

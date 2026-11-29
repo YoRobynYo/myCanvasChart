@@ -1,6 +1,10 @@
 import { overlayScale, type OverlayPlugin } from '@tradecanvas/chart';
 import type { Candle } from './supply-demand.ts';
-import { isWithinLondonSession } from './session.ts';
+import {
+  DEFAULT_LONDON_SESSION,
+  isWithinLondonSession,
+  type LondonSessionWindow,
+} from './session.ts';
 import {
   analyzeReferenceOrderBlocks,
   type ReferenceColorStyle,
@@ -63,6 +67,7 @@ function drawBlock(
 
 export function createReferenceOrderBlockOverlay(
   settings: ReferenceOrderBlockSettings,
+  sessionWindow: LondonSessionWindow = DEFAULT_LONDON_SESSION,
 ): OverlayPlugin {
   return {
     descriptor: {
@@ -85,7 +90,7 @@ export function createReferenceOrderBlockOverlay(
       const maxBlocks = Math.max(1, Math.floor(settings.maxOrderBlocks));
       const blocks = analyzeReferenceOrderBlocks(candles, settings).filter((block) => {
         const breakCandle = candles[block.breakIndex];
-        if (!breakCandle || !isWithinLondonSession(breakCandle.time)) return false;
+        if (!breakCandle || !isWithinLondonSession(breakCandle.time, sessionWindow)) return false;
         return block.kind === 'internal' ? settings.showInternal : settings.showSwing;
       });
 
