@@ -5,7 +5,7 @@ import {
   type OverlayPlugin,
   type SymbolInfo,
 } from '@tradecanvas/chart';
-import { ChartWidget, type ToolbarButtonHandle } from '@tradecanvas/chart/widget';
+import { ChartWidget, type ToolbarButtonHandle, type ToolbarDropdownHandle } from '@tradecanvas/chart/widget';
 import { createSupplyDemandOverlay } from './ict3/supply-demand-overlay.ts';
 import { createReferenceOrderBlockOverlay } from './ict3/reference-order-blocks-overlay.ts';
 import { mountIctSettingsPanel } from './ict3/toolbar-settings.ts';
@@ -70,7 +70,7 @@ let baseLayerEnabled = false;
 let ictMasterEnabled = true;
 let ict3LayerEnabled = false;
 let referenceOrderBlockLayerEnabled = true;
-let ictMasterButton: ToolbarButtonHandle | undefined;
+let ictLayersDropdown: ToolbarDropdownHandle | undefined;
 let ictSettingsButton: ToolbarButtonHandle | undefined;
 let disposeIctSettingsPanel: (() => void) | undefined;
 let toggleIctSettingsPanel: (() => void) | undefined;
@@ -153,25 +153,69 @@ const widget = new ChartWidget(container, {
     const applyIctVisibility = () => {
       ict3SupplyDemandOverlay.enabled = ictMasterEnabled && ict3LayerEnabled;
       referenceOrderBlockOverlay.enabled = ictMasterEnabled && referenceOrderBlockLayerEnabled;
-      ictMasterButton?.setActive(ictMasterEnabled);
       chart.requestRender();
     };
 
-    // One tap on ICT toggles both primary ICT overlays; their individual
-    // selections are retained in the settings panel when the master is off.
-    ictMasterButton = w.addToolbarButton({
-      id: 'ict-master',
-      label: 'Toggle all ICT overlays',
+    // Keep the individual layer choices in the ICT dropdown; its master switch
+    // controls the selected ICT 3 and reference OB layers together.
+    ictLayersDropdown = w.addToolbarDropdown({
+      id: 'ict-layers',
+      label: 'ICT overlays',
       text: 'ICT',
       icon: 'layers',
       side: 'right',
-      toggle: true,
-      onClick: () => {
-        ictMasterEnabled = !ictMasterEnabled;
-        applyIctVisibility();
-      },
+      items: () => [
+        {
+          label: 'ICT 3 + Reference OB master',
+          checked: ictMasterEnabled,
+          onSelect: () => {
+            ictMasterEnabled = !ictMasterEnabled;
+            applyIctVisibility();
+          },
+        },
+        {
+          label: 'ICT Base Layer — Test',
+          checked: baseLayerEnabled,
+          onSelect: () => {
+            baseLayerEnabled = !baseLayerEnabled;
+            baseLayerOverlay.enabled = baseLayerEnabled;
+            chart.requestRender();
+          },
+        },
+        {
+          label: 'ICT 3 — Supply & Demand',
+          checked: ict3LayerEnabled,
+          onSelect: () => {
+            ict3LayerEnabled = !ict3LayerEnabled;
+            applyIctVisibility();
+          },
+        },
+        {
+          label: 'Reference-style Order Blocks',
+          checked: referenceOrderBlockLayerEnabled,
+          onSelect: () => {
+            referenceOrderBlockLayerEnabled = !referenceOrderBlockLayerEnabled;
+            applyIctVisibility();
+          },
+        },
+        {
+          label: 'Internal OBs',
+          checked: referenceOrderBlockSettings.showInternal,
+          onSelect: () => {
+            referenceOrderBlockSettings.showInternal = !referenceOrderBlockSettings.showInternal;
+            applyIctVisibility();
+          },
+        },
+        {
+          label: 'Swing OBs',
+          checked: referenceOrderBlockSettings.showSwing,
+          onSelect: () => {
+            referenceOrderBlockSettings.showSwing = !referenceOrderBlockSettings.showSwing;
+            applyIctVisibility();
+          },
+        },
+      ],
     }) ?? undefined;
-    ictMasterButton?.setActive(ictMasterEnabled);
 
     ictSettingsButton = w.addToolbarButton({
       id: 'ict-settings',
@@ -185,15 +229,6 @@ const widget = new ChartWidget(container, {
       const panel = mountIctSettingsPanel(ictSettingsButton.element, {
         referenceSettings: referenceOrderBlockSettings,
         sessionWindow: londonSessionWindow,
-        isSupplyDemandEnabled: () => ict3LayerEnabled,
-        setSupplyDemandEnabled: (enabled) => { ict3LayerEnabled = enabled; },
-        isReferenceOverlayEnabled: () => referenceOrderBlockLayerEnabled,
-        setReferenceOverlayEnabled: (enabled) => { referenceOrderBlockLayerEnabled = enabled; },
-        isBaseLayerEnabled: () => baseLayerEnabled,
-        setBaseLayerEnabled: (enabled) => {
-          baseLayerEnabled = enabled;
-          baseLayerOverlay.enabled = enabled;
-        },
         onSettingsChanged: applyIctVisibility,
         onSessionChanged: persistLondonSessionWindow,
       });
@@ -203,10 +238,10 @@ const widget = new ChartWidget(container, {
 
     applyIctVisibility();
 
-    // Keep the top bar tidy by placing the ICT master and its compact settings
-    // control together just before the built-in layout selector.
+    // Keep the top bar tidy by placing the ICT dropdown and settings control
+    // together just before the built-in layout selector.
     const layoutButton = container.querySelector('[data-role="layouts"]');
-    if (ictMasterButton) layoutButton?.before(ictMasterButton.element);
+    if (ictLayersDropdown) layoutButton?.before(ictLayersDropdown.element);
     if (ictSettingsButton) layoutButton?.before(ictSettingsButton.element);
 
     if (window.innerWidth >= WIDE_SCREEN_PX) w.openPanel('watchlist');
@@ -217,7 +252,7 @@ const widget = new ChartWidget(container, {
 // before the edited module makes a new one.
 import.meta.hot?.dispose(() => {
   disposeIctSettingsPanel?.();
-  ictMasterButton?.remove();
+  ictLayersDropdown?.remove();
   ictSettingsButton?.remove();
   toggleIctSettingsPanel = undefined;
   disposeIctSettingsPanel = undefined;
