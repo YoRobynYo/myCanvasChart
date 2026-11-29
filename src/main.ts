@@ -67,8 +67,8 @@ if (!container) throw new Error('index.html needs an element with id="chart"');
 // A visible, price-anchored proof that an ICT layer can render text on the chart.
 // The label follows the latest visible candle as the user pans or zooms.
 let baseLayerEnabled = false;
-let ictMasterEnabled = true;
-let ict3LayerEnabled = false;
+let ict3LayerEnabled = true;
+let ict3SupplyDemandEnabled = false;
 let referenceOrderBlockLayerEnabled = true;
 let ictLayersDropdown: ToolbarDropdownHandle | undefined;
 let ictSettingsButton: ToolbarButtonHandle | undefined;
@@ -151,13 +151,13 @@ const widget = new ChartWidget(container, {
     chart.plugins.register({ kind: 'overlay', plugin: baseLayerOverlay });
 
     const applyIctVisibility = () => {
-      ict3SupplyDemandOverlay.enabled = ictMasterEnabled && ict3LayerEnabled;
-      referenceOrderBlockOverlay.enabled = ictMasterEnabled && referenceOrderBlockLayerEnabled;
+      ict3SupplyDemandOverlay.enabled = ict3LayerEnabled && ict3SupplyDemandEnabled;
+      referenceOrderBlockOverlay.enabled = ict3LayerEnabled && referenceOrderBlockLayerEnabled;
       chart.requestRender();
     };
 
-    // Keep the individual layer choices in the ICT dropdown; its master switch
-    // controls the selected ICT 3 and reference OB layers together.
+    // Keep the top-level list short so ICT 6 can be added beside these layers.
+    // ICT 3 controls its child overlays; their options live in ICT 3 Settings.
     ictLayersDropdown = w.addToolbarDropdown({
       id: 'ict-layers',
       label: 'ICT overlays',
@@ -166,15 +166,7 @@ const widget = new ChartWidget(container, {
       side: 'right',
       items: () => [
         {
-          label: 'ICT 3 + Reference OB master',
-          checked: ictMasterEnabled,
-          onSelect: () => {
-            ictMasterEnabled = !ictMasterEnabled;
-            applyIctVisibility();
-          },
-        },
-        {
-          label: 'ICT Base Layer — Test',
+          label: 'ICT Base',
           checked: baseLayerEnabled,
           onSelect: () => {
             baseLayerEnabled = !baseLayerEnabled;
@@ -183,34 +175,10 @@ const widget = new ChartWidget(container, {
           },
         },
         {
-          label: 'ICT 3 — Supply & Demand',
+          label: 'ICT 3',
           checked: ict3LayerEnabled,
           onSelect: () => {
             ict3LayerEnabled = !ict3LayerEnabled;
-            applyIctVisibility();
-          },
-        },
-        {
-          label: 'Reference-style Order Blocks',
-          checked: referenceOrderBlockLayerEnabled,
-          onSelect: () => {
-            referenceOrderBlockLayerEnabled = !referenceOrderBlockLayerEnabled;
-            applyIctVisibility();
-          },
-        },
-        {
-          label: 'Internal OBs',
-          checked: referenceOrderBlockSettings.showInternal,
-          onSelect: () => {
-            referenceOrderBlockSettings.showInternal = !referenceOrderBlockSettings.showInternal;
-            applyIctVisibility();
-          },
-        },
-        {
-          label: 'Swing OBs',
-          checked: referenceOrderBlockSettings.showSwing,
-          onSelect: () => {
-            referenceOrderBlockSettings.showSwing = !referenceOrderBlockSettings.showSwing;
             applyIctVisibility();
           },
         },
@@ -218,8 +186,8 @@ const widget = new ChartWidget(container, {
     }) ?? undefined;
 
     ictSettingsButton = w.addToolbarButton({
-      id: 'ict-settings',
-      label: 'ICT Settings',
+      id: 'ict3-settings',
+      label: 'ICT 3 Settings',
       icon: 'settings',
       side: 'right',
       onClick: () => toggleIctSettingsPanel?.(),
@@ -229,6 +197,10 @@ const widget = new ChartWidget(container, {
       const panel = mountIctSettingsPanel(ictSettingsButton.element, {
         referenceSettings: referenceOrderBlockSettings,
         sessionWindow: londonSessionWindow,
+        isSupplyDemandEnabled: () => ict3SupplyDemandEnabled,
+        setSupplyDemandEnabled: (enabled) => { ict3SupplyDemandEnabled = enabled; },
+        isReferenceOverlayEnabled: () => referenceOrderBlockLayerEnabled,
+        setReferenceOverlayEnabled: (enabled) => { referenceOrderBlockLayerEnabled = enabled; },
         onSettingsChanged: applyIctVisibility,
         onSessionChanged: persistLondonSessionWindow,
       });

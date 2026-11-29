@@ -14,6 +14,10 @@ interface SelectOption<T extends string | number> {
 export interface IctSettingsPanelBindings {
   referenceSettings: ReferenceOrderBlockSettings;
   sessionWindow: LondonSessionWindow;
+  isSupplyDemandEnabled: () => boolean;
+  setSupplyDemandEnabled: (enabled: boolean) => void;
+  isReferenceOverlayEnabled: () => boolean;
+  setReferenceOverlayEnabled: (enabled: boolean) => void;
   onSettingsChanged: () => void;
   onSessionChanged: (window: LondonSessionWindow) => void;
 }
@@ -26,6 +30,24 @@ function addGroup(parent: HTMLElement, title: string): HTMLElement {
   group.append(heading);
   parent.append(group);
   return group;
+}
+
+function addToggle(
+  group: HTMLElement,
+  labelText: string,
+  checked: boolean,
+  onChange: (checked: boolean) => void,
+): void {
+  const label = document.createElement('label');
+  label.className = 'ict-settings-toggle';
+  const text = document.createElement('span');
+  text.textContent = labelText;
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.checked = checked;
+  input.addEventListener('change', () => onChange(input.checked));
+  label.append(text, input);
+  group.append(label);
 }
 
 function addSelect<T extends string | number>(
@@ -63,14 +85,34 @@ export function mountIctSettingsPanel(
   const panel = document.createElement('div');
   panel.className = 'ict-settings-panel';
   panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-label', 'ICT settings');
+  panel.setAttribute('aria-label', 'ICT 3 settings');
   panel.hidden = true;
 
   const title = document.createElement('h2');
-  title.textContent = 'ICT Settings';
+  title.textContent = 'ICT 3 Settings';
   panel.append(title);
 
-  const blockSettings = addGroup(panel, 'Reference OB settings');
+  const layers = addGroup(panel, 'ICT 3 layers');
+  addToggle(layers, 'Supply & Demand', bindings.isSupplyDemandEnabled(), (enabled) => {
+    bindings.setSupplyDemandEnabled(enabled);
+    bindings.onSettingsChanged();
+  });
+  addToggle(layers, 'Reference-style Order Blocks', bindings.isReferenceOverlayEnabled(), (enabled) => {
+    bindings.setReferenceOverlayEnabled(enabled);
+    bindings.onSettingsChanged();
+  });
+
+  const blockTypes = addGroup(panel, 'Order block types');
+  addToggle(blockTypes, 'Internal OBs', bindings.referenceSettings.showInternal, (enabled) => {
+    bindings.referenceSettings.showInternal = enabled;
+    bindings.onSettingsChanged();
+  });
+  addToggle(blockTypes, 'Swing OBs', bindings.referenceSettings.showSwing, (enabled) => {
+    bindings.referenceSettings.showSwing = enabled;
+    bindings.onSettingsChanged();
+  });
+
+  const blockSettings = addGroup(panel, 'ICT 3 order block settings');
   addSelect(blockSettings, 'Internal structure length', [3, 5, 8, 13].map((value) => ({
     value,
     label: `${value} bars`,
