@@ -30,7 +30,7 @@ const STRUCTURE_LABEL_GAP = 6;
 const ACTIVE_PHASES: Record<ZonePhase, string> = {
   'awaiting-retest': 'WAITING RETEST',
   'awaiting-trigger': 'WAITING TRIGGER',
-  'awaiting-candidate': 'WAITING CANDIDATE',
+  'awaiting-candidate': 'WAITING CONFIRMATION',
   'trade-candidate': 'TRADE CANDIDATE',
   invalidated: 'INVALIDATED',
 };

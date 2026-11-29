@@ -2,13 +2,16 @@ import './style.css';
 import {
   CoinbaseAdapter,
   overlayScale,
+  timeframeToMs,
   type OverlayPlugin,
   type SymbolInfo,
+  type TimeFrame,
 } from '@tradecanvas/chart';
 import { ChartWidget, type ToolbarButtonHandle, type ToolbarDropdownHandle } from '@tradecanvas/chart/widget';
 import { createSupplyDemandOverlay } from './ict3/supply-demand-overlay.ts';
 import { createReferenceOrderBlockOverlay } from './ict3/reference-order-blocks-overlay.ts';
 import { mountIctSettingsPanel } from './ict3/toolbar-settings.ts';
+import { excludeFormingLastBar } from './ict3/closed-bars.ts';
 import {
   DEFAULT_LONDON_SESSION,
   isValidLondonSessionWindow,
@@ -67,6 +70,7 @@ if (!container) throw new Error('index.html needs an element with id="chart"');
 // The label follows the latest visible candle as the user pans or zooms.
 let baseLayerEnabled = false;
 let ict3LayerEnabled = true;
+let ict3Timeframe: TimeFrame = '15m';
 let ictLayersDropdown: ToolbarDropdownHandle | undefined;
 let ictSettingsButton: ToolbarButtonHandle | undefined;
 let disposeIctSettingsPanel: (() => void) | undefined;
@@ -134,7 +138,14 @@ const ict3Overlay: OverlayPlugin = {
     referenceOrderBlockOverlay.enabled = true;
     referenceOrderBlockOverlay.render(ctx, context);
     ict3SupplyDemandOverlay.enabled = true;
-    ict3SupplyDemandOverlay.render(ctx, context);
+    // Coinbase exposes its latest candle as forming. Keep close-based ICT 3
+    // structure, retest, trigger, and confirmation checks on completed bars.
+    const closedBars = excludeFormingLastBar(
+      context.data,
+      timeframeToMs(ict3Timeframe),
+      Date.now(),
+    );
+    ict3SupplyDemandOverlay.render(ctx, { ...context, data: closedBars });
   },
 };
 
@@ -155,6 +166,11 @@ const widget = new ChartWidget(container, {
   // Runs once the chart is built. Indicators and the drawing sidebar are on by
   // default; these two are only a starting point (Indicators button to add more).
   onReady: (chart, w) => {
+    ict3Timeframe = w.getTimeframe();
+    chart.on('timeframeChange', (event) => {
+      ict3Timeframe = event.payload.timeframe as TimeFrame;
+      chart.requestRender();
+    });
     chart.addIndicator('ema', { period: 50 });
     chart.addIndicator('rsi', { period: 14 });
     chart.plugins.register({ kind: 'overlay', plugin: ict3Overlay });

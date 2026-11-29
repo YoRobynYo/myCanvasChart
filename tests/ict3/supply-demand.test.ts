@@ -12,6 +12,7 @@ import {
   parseSessionTime,
 } from '../../src/ict3/session.ts';
 import { placeLabelTop } from '../../src/ict3/label-layout.ts';
+import { excludeFormingLastBar } from '../../src/ict3/closed-bars.ts';
 
 const options = {
   swingStrength: 1,
@@ -132,6 +133,29 @@ test('requires a retest, then an in-zone close-out trigger, then the immediate n
   assert.equal(zone.triggerIndex, 6);
   assert.equal(zone.candidateIndex, 7);
   assert.equal(zone.phase, 'trade-candidate');
+});
+
+test('does not confirm on a forming candle that temporarily crosses the trigger but closes back below it', () => {
+  const bars = [
+    ...demandSetup(),
+    bar(5, 12.5, 12.7, 10.5, 11), // retest
+    bar(6, 10.8, 12.2, 10.2, 11.9), // trigger
+    bar(7, 11.9, 12.8, 11.6, 12.6), // intrabar close is above trigger high; still forming
+  ];
+  const formingTime = bars.at(-1)!.time;
+  const formingBars = excludeFormingLastBar(bars, 60_000, formingTime + 30_000);
+  const waiting = analyzeSupplyDemandWithStructure(formingBars, options).zones[0];
+  assert.ok(waiting);
+  assert.equal(waiting.phase, 'awaiting-candidate');
+  assert.equal(waiting.candidateIndex, undefined);
+
+  const completedBars = bars.slice();
+  completedBars[7] = bar(7, 11.9, 12.8, 11.6, 12.0); // final close is below the trigger high
+  const closedBars = excludeFormingLastBar(completedBars, 60_000, completedBars[7].time + 60_000);
+  const failed = analyzeSupplyDemandWithStructure(closedBars, options).zones[0];
+  assert.ok(failed);
+  assert.equal(failed.phase, 'awaiting-trigger');
+  assert.equal(failed.candidateIndex, undefined);
 });
 
 test('accepts a qualifying long lower wick as a demand trigger', () => {
