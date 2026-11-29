@@ -17,10 +17,10 @@ import {
 
 const FONT = '600 10px system-ui, -apple-system, "Segoe UI", sans-serif';
 const RIGHT_EXTEND_BARS = 3;
-// Preserve the existing color convention while matching the reference OBs'
-// softer, borderless filled regions.
+// Keep the zones faded and borderless; Demand matches Script 1's internal
+// bullish OB blue (#3179f5 at 20% opacity).
 const SUPPLY = { fill: 'rgba(16, 185, 129, 0.12)', text: '#a7f3d0' };
-const DEMAND = { fill: 'rgba(239, 68, 68, 0.12)', text: '#fecaca' };
+const DEMAND = { fill: 'rgba(49, 121, 245, 0.2)', text: '#b5d0ff' };
 const STRUCTURE_COLORS: Record<StructureDirection, { line: string; text: string }> = {
   bullish: { line: 'rgba(52, 211, 153, 0.62)', text: '#a7f3d0' },
   bearish: { line: 'rgba(248, 113, 113, 0.62)', text: '#fecaca' },
