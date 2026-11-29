@@ -1,6 +1,6 @@
 import './style.css';
 import {
-  BinanceAdapter,
+  CoinbaseAdapter,
   overlayScale,
   type OverlayPlugin,
   type SymbolInfo,
@@ -19,19 +19,18 @@ import {
   type ReferenceOrderBlockSettings,
 } from './ict3/reference-order-blocks.ts';
 
-// The pairs the symbol search opens with. With names, kinds and exchanges the
-// search shows them in rows with tabs; plain tickers ('BTCUSDT') work too.
-// Typing in the search also asks Binance for any other pair it lists.
+// Coinbase product IDs use BASE-USD format. Keep the picker and watchlists on
+// supported Coinbase USD spot markets.
 const PAIRS: SymbolInfo[] = [
-  { symbol: 'BTCUSDT', description: 'Bitcoin / Tether', type: 'crypto', exchange: 'Binance' },
-  { symbol: 'ETHUSDT', description: 'Ethereum / Tether', type: 'crypto', exchange: 'Binance' },
-  { symbol: 'SOLUSDT', description: 'Solana / Tether', type: 'crypto', exchange: 'Binance' },
-  { symbol: 'BNBUSDT', description: 'BNB / Tether', type: 'crypto', exchange: 'Binance' },
-  { symbol: 'XRPUSDT', description: 'XRP / Tether', type: 'crypto', exchange: 'Binance' },
-  { symbol: 'DOGEUSDT', description: 'Dogecoin / Tether', type: 'crypto', exchange: 'Binance' },
-  { symbol: 'ADAUSDT', description: 'Cardano / Tether', type: 'crypto', exchange: 'Binance' },
-  { symbol: 'LINKUSDT', description: 'Chainlink / Tether', type: 'crypto', exchange: 'Binance' },
-  { symbol: 'AVAXUSDT', description: 'Avalanche / Tether', type: 'crypto', exchange: 'Binance' },
+  { symbol: 'BTC-USD', description: 'Bitcoin / US Dollar', type: 'crypto', exchange: 'Coinbase' },
+  { symbol: 'ETH-USD', description: 'Ethereum / US Dollar', type: 'crypto', exchange: 'Coinbase' },
+  { symbol: 'SOL-USD', description: 'Solana / US Dollar', type: 'crypto', exchange: 'Coinbase' },
+  { symbol: 'BNB-USD', description: 'BNB / US Dollar', type: 'crypto', exchange: 'Coinbase' },
+  { symbol: 'XRP-USD', description: 'XRP / US Dollar', type: 'crypto', exchange: 'Coinbase' },
+  { symbol: 'DOGE-USD', description: 'Dogecoin / US Dollar', type: 'crypto', exchange: 'Coinbase' },
+  { symbol: 'ADA-USD', description: 'Cardano / US Dollar', type: 'crypto', exchange: 'Coinbase' },
+  { symbol: 'LINK-USD', description: 'Chainlink / US Dollar', type: 'crypto', exchange: 'Coinbase' },
+  { symbol: 'AVAX-USD', description: 'Avalanche / US Dollar', type: 'crypto', exchange: 'Coinbase' },
 ];
 
 const LONDON_SESSION_STORAGE_KEY = 'myCanvasChart.ict.london-session.v1';
@@ -126,18 +125,17 @@ const referenceOrderBlockOverlay = createReferenceOrderBlockOverlay(
 );
 
 const widget = new ChartWidget(container, {
-  // Binance's public market data: history over REST, live bars over a WebSocket.
-  // No API key is needed. Swap in your own adapter or DataFeed here.
-  adapter: new BinanceAdapter(),
-  symbol: 'BTCUSDT',
+  // Coinbase public candles via REST polling; no API key is needed.
+  adapter: new CoinbaseAdapter(),
+  symbol: 'BTC-USD',
   timeframe: '15m',
   theme: 'dark',
   symbols: PAIRS,
   // The rows show live prices from the adapter's quotes stream.
   watchlist: {
     lists: [
-      { id: 'majors', name: 'Majors', symbols: ['BTCUSDT', 'ETHUSDT', 'BNBUSDT', 'SOLUSDT', 'XRPUSDT'] },
-      { id: 'alts', name: 'Alts', symbols: ['DOGEUSDT', 'ADAUSDT', 'LINKUSDT', 'AVAXUSDT'] },
+      { id: 'majors', name: 'Majors', symbols: ['BTC-USD', 'ETH-USD', 'BNB-USD', 'SOL-USD', 'XRP-USD'] },
+      { id: 'alts', name: 'Alts', symbols: ['DOGE-USD', 'ADA-USD', 'LINK-USD', 'AVAX-USD'] },
     ],
   },
   // Runs once the chart is built. Indicators and the drawing sidebar are on by
