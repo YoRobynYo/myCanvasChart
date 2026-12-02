@@ -220,3 +220,8 @@ Use these as the initial concrete proposal so the work can move forward. Present
 - `24e3912`: ICT marks/connectors/zones/automatic zigzag limited to three days before latest candle; manual trendlines use seven days; saved drawings unchanged. Historical notes report checks passed.
 - ICT 6 notes: BOS/CHoCH and attached Retest/Hold/Trade; bullish Trade green and bearish Trade red; regression coverage for label spacing, zoom visibility, and tag placement. Actual chart checks remain open.
 - These are historical claims copied from previous TODOs, not tests rerun while creating this document.
+## Newly raised future chart ideas (December 2026)
+
+- **Slightly faded supply/demand zones:** explore making zone fills a little more transparent so candles and price action remain easy to see. Keep this as a small visual-only adjustment; do not change zone detection or other chart behavior.
+- **Vertical price zoom and recovery controls:** investigate a simple way to zoom the price scale in and out (separate from horizontal/time zoom), plus a quick fit/reset option. This is intended to help bring candles back into view after unusually large engulfing candles or extended sharp moves. Preserve the current chart and timeframe, and test carefully so normal 5m/15m viewing is not disrupted.
+- **Multiple chart panels:** consider a layout control for 1, 2, 4, 6, or 8 charts, including a way to focus/full-screen one panel. Each panel should be able to keep its own symbol, timeframe, visible layers, and chart view/settings. Cross-panel syncing should be optional, not forced. Preserve the current single-chart experience; build and test a basic two-panel version first before expanding to more layouts.
