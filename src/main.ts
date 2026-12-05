@@ -120,7 +120,9 @@ const grid = new ChartWidgetGrid(container, {
     { symbol: 'BTC-USD', timeframe: '15m' },
     { symbol: 'BTC-USD', timeframe: '5m' },
   ],
-  sync: { symbol: true, interval: false, crosshair: true, time: true, drawings: false, replay: false },
+  // Keep every chart independent while the multi-screen workflow is being built.
+  // Linking can be added later as an explicit opt-in feature.
+  sync: { symbol: false, interval: false, crosshair: false, time: false, drawings: false, replay: false },
   onChartAdd: configureChart,
 });
 
