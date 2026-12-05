@@ -1,0 +1,77 @@
+diff --git a/src/main.ts b/src/main.ts
+index 2d4fd73..36b7539 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -14,6 +14,7 @@ import {
+ import {
+   ChartWidgetGrid,
+   type ChartWidget,
++  type GridLayout,
+   type ToolbarDropdownHandle,
+ } from '@tradecanvas/chart/widget';
+ 
+@@ -34,8 +35,15 @@ const container = document.getElementById('chart');
+ if (!container) throw new Error('index.html needs an element with id="chart"');
+ 
+ type LayerState = { base: boolean; ict1: boolean; ict2: boolean; ict4: boolean };
+-type ChartSetup = { state: LayerState; timeframe: TimeFrame; ictDropdown?: ToolbarDropdownHandle };
++type ChartSetup = {
++  state: LayerState;
++  timeframe: TimeFrame;
++  ictDropdown?: ToolbarDropdownHandle;
++  screenDropdown?: ToolbarDropdownHandle;
++};
+ const setups = new WeakMap<ChartWidget, ChartSetup>();
++let grid: ChartWidgetGrid | null = null;
++const SCREEN_LAYOUTS: readonly GridLayout[] = ['1x1', '1x2', '2x1', '1x3', '3x1', '2x2', '1+2', '1/2'];
+ 
+ function addIctLayers(chart: ChartWidget['chart'], initialTimeframe: TimeFrame): ChartSetup {
+   const setup: ChartSetup = {
+@@ -98,12 +106,27 @@ function configureChart(widget: ChartWidget, index: number): void {
+     ],
+   }) ?? undefined;
+ 
+-  const layoutButton = document.getElementById('chart')?.querySelector('[data-role="layouts"]');
+-  if (setup.ictDropdown) layoutButton?.before(setup.ictDropdown.element);
++  if (index === 0) {
++    setup.screenDropdown = widget.addToolbarDropdown({
++      id: 'screen-layouts',
++      label: 'Screen layout',
++      text: '',
++      icon: 'grid',
++      side: 'right',
++      items: () => SCREEN_LAYOUTS.map((layout) => ({
++        label: layout === '1x1' ? 'One chart' : `${layout} screen layout`,
++        checked: grid?.getLayout() === layout,
++        onSelect: () => grid?.setLayout(layout),
++      })),
++    }) ?? undefined;
++    if (setup.ictDropdown && setup.screenDropdown) {
++      setup.ictDropdown.element.before(setup.screenDropdown.element);
++    }
++  }
+   if (index === 0 && window.innerWidth >= WIDE_SCREEN_PX) widget.openPanel('watchlist');
+ }
+ 
+-const grid = new ChartWidgetGrid(container, {
++grid = new ChartWidgetGrid(container, {
+   layout: '1x3',
+   layoutChoices: ['1x1', '1x2', '2x1', '1x3', '3x1', '2x2', '1+2', '1/2'],
+   adapter: () => new CoinbaseAdapter(),
+@@ -126,7 +149,15 @@ const grid = new ChartWidgetGrid(container, {
+   onChartAdd: configureChart,
+ });
+ 
++// The grid's own picker is still used internally, but the visible copy now
++// lives beside ICT in the chart toolbar so the controls stay together.
++container.querySelector('.tcw-grid-layout-btn')?.setAttribute('hidden', 'true');
++
+ import.meta.hot?.dispose(() => {
+-  for (const widget of grid.getWidgets()) setups.get(widget)?.ictDropdown?.remove();
++  if (!grid) return;
++  for (const widget of grid.getWidgets()) {
++    setups.get(widget)?.ictDropdown?.remove();
++    setups.get(widget)?.screenDropdown?.remove();
++  }
+   grid.destroy();
+ });
