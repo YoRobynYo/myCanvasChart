@@ -1,0 +1,15 @@
+diff --git a/src/main.ts b/src/main.ts
+index 2de86c1..f3da853 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -98,10 +98,6 @@ function configureChart(widget: ChartWidget, index: number): void {
+     ],
+   }) ?? undefined;
+ 
+-  const layoutButton = document.getElementById('chart')?.querySelector('[data-role="layouts"]');
+-  if (index === 0 && setup.ictDropdown && layoutButton) {
+-    setup.ictDropdown.element.before(layoutButton);
+-  }
+   if (index === 0 && window.innerWidth >= WIDE_SCREEN_PX) widget.openPanel('watchlist');
+ }
+ 
