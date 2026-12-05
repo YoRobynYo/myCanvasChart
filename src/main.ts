@@ -99,7 +99,9 @@ function configureChart(widget: ChartWidget, index: number): void {
   }) ?? undefined;
 
   const layoutButton = document.getElementById('chart')?.querySelector('[data-role="layouts"]');
-  if (setup.ictDropdown) layoutButton?.before(setup.ictDropdown.element);
+  if (index === 0 && setup.ictDropdown && layoutButton) {
+    setup.ictDropdown.element.before(layoutButton);
+  }
   if (index === 0 && window.innerWidth >= WIDE_SCREEN_PX) widget.openPanel('watchlist');
 }
 
