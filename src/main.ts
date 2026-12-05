@@ -11,9 +11,12 @@ import {
   type TimeFrame,
   type SymbolInfo,
 } from '@tradecanvas/chart';
-import { ChartWidget, type ToolbarDropdownHandle } from '@tradecanvas/chart/widget';
-// Coinbase product IDs use BASE-USD format. Keep the picker and watchlists on
-// supported Coinbase USD spot markets.
+import {
+  ChartWidgetGrid,
+  type ChartWidget,
+  type ToolbarDropdownHandle,
+} from '@tradecanvas/chart/widget';
+
 const PAIRS: SymbolInfo[] = [
   { symbol: 'BTC-USD', description: 'Bitcoin / US Dollar', type: 'crypto', exchange: 'Coinbase' },
   { symbol: 'ETH-USD', description: 'Ethereum / US Dollar', type: 'crypto', exchange: 'Coinbase' },
@@ -26,139 +29,104 @@ const PAIRS: SymbolInfo[] = [
   { symbol: 'AVAX-USD', description: 'Avalanche / US Dollar', type: 'crypto', exchange: 'Coinbase' },
 ];
 
-// The watchlist panel takes room beside the chart: open it only on screens wide enough.
 const WIDE_SCREEN_PX = 1024;
 const container = document.getElementById('chart');
 if (!container) throw new Error('index.html needs an element with id="chart"');
 
-let baseLayerEnabled = false;
-let ict1LayerEnabled = false;
-let ict2LayerEnabled = false;
-let ict4LayerEnabled = false;
-let chartTimeframe: TimeFrame = '15m';
-let ictLayersDropdown: ToolbarDropdownHandle | undefined;
-const baseLayerOverlay = createIctBaseOverlay();
-const ict4ContentOverlay = createIct4Overlay();
-const ict1ContentOverlay = createIct1Overlay();
-const ict2ContentOverlay = createIct2Overlay({ getTimeframe: () => chartTimeframe });
-const ict4Overlay: OverlayPlugin = {
-  descriptor: { id: 'ict4-layer', name: 'ICT 4 — Candle Names & Zones', layer: 'overlay' },
-  enabled: false,
-  render(ctx, context) {
-    if (!this.enabled) return;
-    const closedBars = excludeFormingLastBar(context.data, timeframeToMs(chartTimeframe), Date.now());
-    ict4ContentOverlay.enabled = true;
-    ict4ContentOverlay.render(ctx, { ...context, data: closedBars });
-  },
-};
-const ict1Overlay: OverlayPlugin = {
-  descriptor: { id: 'ict1-layer', name: 'ICT 1 — Neon Swings', layer: 'overlay' },
-  enabled: false,
-  render(ctx, context) {
-    if (!this.enabled) return;
-    const closedBars = excludeFormingLastBar(context.data, timeframeToMs(chartTimeframe), Date.now());
-    ict1ContentOverlay.enabled = true;
-    ict1ContentOverlay.render(ctx, { ...context, data: closedBars });
-  },
-};
-const ict2Overlay: OverlayPlugin = {
-  descriptor: { id: 'ict2-layer', name: 'ICT 2 — Previous-Day Break & Retest', layer: 'overlay' },
-  enabled: false,
-  render(ctx, context) {
-    if (!this.enabled || !['1h', '15m', '5m'].includes(chartTimeframe)) return;
-    const closedBars = excludeFormingLastBar(context.data, timeframeToMs(chartTimeframe), Date.now());
-    ict2ContentOverlay.enabled = true;
-    ict2ContentOverlay.render(ctx, { ...context, data: closedBars });
-  },
-};
+type LayerState = { base: boolean; ict1: boolean; ict2: boolean; ict4: boolean };
+type ChartSetup = { state: LayerState; timeframe: TimeFrame; ictDropdown?: ToolbarDropdownHandle };
+const setups = new WeakMap<ChartWidget, ChartSetup>();
 
-const widget = new ChartWidget(container, {
-  // Coinbase public candles via REST polling; no API key is needed.
-  adapter: new CoinbaseAdapter(),
-  symbol: 'BTC-USD',
-  timeframe: '15m',
-  theme: 'dark',
-  symbols: PAIRS,
-  // The rows show live prices from the adapter's quotes stream.
-  watchlist: {
-    lists: [
-      { id: 'majors', name: 'Majors', symbols: ['BTC-USD', 'ETH-USD', 'BNB-USD', 'SOL-USD', 'XRP-USD'] },
-      { id: 'alts', name: 'Alts', symbols: ['DOGE-USD', 'ADA-USD', 'LINK-USD', 'AVAX-USD'] },
+function addIctLayers(chart: ChartWidget['chart'], initialTimeframe: TimeFrame): ChartSetup {
+  const setup: ChartSetup = {
+    state: { base: false, ict1: false, ict2: false, ict4: false },
+    timeframe: initialTimeframe,
+  };
+  const baseContent = createIctBaseOverlay();
+  const ict4Content = createIct4Overlay();
+  const ict1Content = createIct1Overlay();
+  const ict2Content = createIct2Overlay({ getTimeframe: () => setup.timeframe });
+
+  const createClosedBarsOverlay = (
+    id: string,
+    name: string,
+    enabled: () => boolean,
+    renderContent: OverlayPlugin,
+    allowedTimeframes?: readonly TimeFrame[],
+  ): OverlayPlugin => ({
+    descriptor: { id, name, layer: 'overlay' },
+    enabled: false,
+    render(ctx, context) {
+      if (!enabled()) return;
+      if (allowedTimeframes && !allowedTimeframes.includes(setup.timeframe)) return;
+      const closedBars = excludeFormingLastBar(context.data, timeframeToMs(setup.timeframe), Date.now());
+      renderContent.enabled = true;
+      renderContent.render(ctx, { ...context, data: closedBars });
+    },
+  });
+
+  chart.plugins.register({ kind: 'overlay', plugin: createClosedBarsOverlay('ict-base-layer', 'ICT Base', () => setup.state.base, baseContent) });
+  chart.plugins.register({ kind: 'overlay', plugin: createClosedBarsOverlay('ict1-layer', 'ICT 1 — Neon Swings', () => setup.state.ict1, ict1Content) });
+  chart.plugins.register({ kind: 'overlay', plugin: createClosedBarsOverlay('ict2-layer', 'ICT 2 — Previous-Day Break & Retest', () => setup.state.ict2, ict2Content, ['1h', '15m', '5m']) });
+  chart.plugins.register({ kind: 'overlay', plugin: createClosedBarsOverlay('ict4-layer', 'ICT 4 — Candle Names & Zones', () => setup.state.ict4, ict4Content) });
+  return setup;
+}
+
+function configureChart(widget: ChartWidget, index: number): void {
+  const chart = widget.getChart();
+  const setup = addIctLayers(chart, widget.getTimeframe());
+  setups.set(widget, setup);
+
+  chart.on('timeframeChange', (event: { payload: { timeframe: string } }) => {
+    setup.timeframe = event.payload.timeframe as TimeFrame;
+    chart.requestRender();
+  });
+  chart.addIndicator('ema', { period: 50 });
+  chart.addIndicator('rsi', { period: 14 });
+
+  setup.ictDropdown = widget.addToolbarDropdown({
+    id: `ict-layers-${index}`,
+    label: 'ICT overlays',
+    text: 'ICT',
+    icon: 'layers',
+    side: 'right',
+    items: () => [
+      { label: 'ICT Base', checked: setup.state.base, onSelect: () => { setup.state.base = !setup.state.base; chart.requestRender(); } },
+      { label: 'ICT 1 — Neon Swings', checked: setup.state.ict1, onSelect: () => { setup.state.ict1 = !setup.state.ict1; chart.requestRender(); } },
+      { label: 'ICT 2 — Previous-Day Break & Retest', checked: setup.state.ict2, onSelect: () => { setup.state.ict2 = !setup.state.ict2; chart.requestRender(); } },
+      { label: 'ICT 4 — Candle Names & Zones', checked: setup.state.ict4, onSelect: () => { setup.state.ict4 = !setup.state.ict4; chart.requestRender(); } },
     ],
-  },
-  // Runs once the chart is built. Indicators and the drawing sidebar are on by
-  // default; these two are only a starting point (Indicators button to add more).
-  onReady: (chart, w) => {
-    chartTimeframe = w.getTimeframe();
-    chart.on('timeframeChange', (event) => {
-      chartTimeframe = event.payload.timeframe as TimeFrame;
-      chart.requestRender();
-    });
-    chart.addIndicator('ema', { period: 50 });
-    chart.addIndicator('rsi', { period: 14 });
-    chart.plugins.register({ kind: 'overlay', plugin: baseLayerOverlay });
-    chart.plugins.register({ kind: 'overlay', plugin: ict1Overlay });
-    chart.plugins.register({ kind: 'overlay', plugin: ict2Overlay });
-    chart.plugins.register({ kind: 'overlay', plugin: ict4Overlay });
+  }) ?? undefined;
 
-    // Keep model layers grouped in this single, compact dropdown.
-    ictLayersDropdown = w.addToolbarDropdown({
-      id: 'ict-layers',
-      label: 'ICT overlays',
-      text: 'ICT',
-      icon: 'layers',
-      side: 'right',
-      items: () => [
-        {
-          label: 'ICT Base',
-          checked: baseLayerEnabled,
-          onSelect: () => {
-            baseLayerEnabled = !baseLayerEnabled;
-            baseLayerOverlay.enabled = baseLayerEnabled;
-            chart.requestRender();
-          },
-        },
-        {
-          label: 'ICT 1 — Neon Swings',
-          checked: ict1LayerEnabled,
-          onSelect: () => {
-            ict1LayerEnabled = !ict1LayerEnabled;
-            ict1Overlay.enabled = ict1LayerEnabled;
-            chart.requestRender();
-          },
-        },
-        {
-          label: 'ICT 2 — Previous-Day Break & Retest',
-          checked: ict2LayerEnabled,
-          onSelect: () => {
-            ict2LayerEnabled = !ict2LayerEnabled;
-            ict2Overlay.enabled = ict2LayerEnabled;
-            chart.requestRender();
-          },
-        },
-        {
-          label: 'ICT 4 — Candle Names & Zones',
-          checked: ict4LayerEnabled,
-          onSelect: () => {
-            ict4LayerEnabled = !ict4LayerEnabled;
-            ict4Overlay.enabled = ict4LayerEnabled;
-            chart.requestRender();
-          },
-        },
+  const layoutButton = document.getElementById('chart')?.querySelector('[data-role="layouts"]');
+  if (setup.ictDropdown) layoutButton?.before(setup.ictDropdown.element);
+  if (index === 0 && window.innerWidth >= WIDE_SCREEN_PX) widget.openPanel('watchlist');
+}
+
+const grid = new ChartWidgetGrid(container, {
+  layout: '1x3',
+  layoutChoices: ['1x1', '1x2', '2x1', '1x3', '3x1', '2x2', '1+2', '1/2'],
+  adapter: () => new CoinbaseAdapter(),
+  widget: {
+    theme: 'dark',
+    symbols: PAIRS,
+    watchlist: {
+      lists: [
+        { id: 'majors', name: 'Majors', symbols: ['BTC-USD', 'ETH-USD', 'BNB-USD', 'SOL-USD', 'XRP-USD'] },
+        { id: 'alts', name: 'Alts', symbols: ['DOGE-USD', 'ADA-USD', 'LINK-USD', 'AVAX-USD'] },
       ],
-    }) ?? undefined;
-
-    // Place the ICT dropdown beside the built-in layout selector.
-    const layoutButton = container.querySelector('[data-role="layouts"]');
-    if (ictLayersDropdown) layoutButton?.before(ictLayersDropdown.element);
-
-    if (window.innerWidth >= WIDE_SCREEN_PX) w.openPanel('watchlist');
+    },
   },
+  cells: [
+    { symbol: 'BTC-USD', timeframe: '1h' },
+    { symbol: 'BTC-USD', timeframe: '15m' },
+    { symbol: 'BTC-USD', timeframe: '5m' },
+  ],
+  sync: { symbol: true, interval: false, crosshair: true, time: true, drawings: false, replay: false },
+  onChartAdd: configureChart,
 });
 
-// Vite hot reload: drop the old widget (its WebSocket, listeners and DOM)
-// before the edited module makes a new one.
 import.meta.hot?.dispose(() => {
-  ictLayersDropdown?.remove();
-  widget.destroy();
+  for (const widget of grid.getWidgets()) setups.get(widget)?.ictDropdown?.remove();
+  grid.destroy();
 });
