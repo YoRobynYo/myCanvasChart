@@ -81,8 +81,7 @@ function configureChart(widget: ChartWidget, index: number): void {
     setup.timeframe = event.payload.timeframe as TimeFrame;
     chart.requestRender();
   });
-  chart.addIndicator('ema', { period: 50 });
-  chart.addIndicator('rsi', { period: 14 });
+  // Start with a clean chart. Indicators can be added from the chart's Indicators menu.
 
   setup.ictDropdown = widget.addToolbarDropdown({
     id: `ict-layers-${index}`,
