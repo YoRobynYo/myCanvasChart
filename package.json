@@ -1,0 +1,20 @@
+{
+  "name": "tradecanvas-starter-crypto",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc",
+    "test": "node --experimental-strip-types --test tests/ict-base/*.test.ts tests/ict4/*.test.ts"
+  },
+  "dependencies": {
+    "@tradecanvas/chart": "^2.11.1"
+  },
+  "devDependencies": {
+    "typescript": "~7.0.2",
+    "vite": "^8.3.6"
+  }
+}

@@ -1,0 +1,14 @@
+--- a/myRoadMap/TODO-3.md
++++ b/myRoadMap/TODO-3.md
+@@ -225,3 +225,11 @@
+ - **Slightly faded supply/demand zones:** explore making zone fills a little more transparent so candles and price action remain easy to see. Keep this as a small visual-only adjustment; do not change zone detection or other chart behavior.
+ - **Vertical price zoom and recovery controls:** investigate a simple way to zoom the price scale in and out (separate from horizontal/time zoom), plus a quick fit/reset option. This is intended to help bring candles back into view after unusually large engulfing candles or extended sharp moves. Preserve the current chart and timeframe, and test carefully so normal 5m/15m viewing is not disrupted.
+ - **Multiple chart panels:** consider a layout control for 1, 2, 4, 6, or 8 charts, including a way to focus/full-screen one panel. Each panel should be able to keep its own symbol, timeframe, visible layers, and chart view/settings. Cross-panel syncing should be optional, not forced. Preserve the current single-chart experience; build and test a basic two-panel version first before expanding to more layouts.
++
++## Clean-test single-app rebuild — December 2026
++
++- A separate `myCanvasChart-clean-test` copy was created from the outer toolbar app; the original `myCanvasChart-ict-toolbar` and its nested `ict4-build` were left untouched.
++- The clean-test app was simplified to one app root and one compact ICT dropdown. The old ICT 3 source and test folders were removed from this test copy only.
++- ICT Base now lives under `src/ict-base/` and is available as its own dropdown toggle.
++- The protected ICT 4 reference was added as an independent module under `src/ict-models/ict4/`, with its own dropdown toggle. Its needed order-block and closed-candle helpers were copied into the clean app so ICT 4 does not depend on the removed ICT 3 source.
++- The clean-test app was reported working in the user's Mac environment. The isolated patch validation reported 4 passing tests, successful typecheck, and successful production build. Continue to keep ICT 4's behavior and visual treatment protected while adding ICT 1 separately under `src/ict-models/ict1/`.

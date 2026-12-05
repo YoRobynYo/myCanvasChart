@@ -1,0 +1,874 @@
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -1,7 +1,12 @@
+ import './style.css';
+ import { createIctBaseOverlay } from './ict-base/overlay.ts';
++import { createIct4Overlay } from './ict-models/ict4/overlay-2.ts';
++import { excludeFormingLastBar } from './chart/closed-bars.ts';
+ import {
+   CoinbaseAdapter,
++  timeframeToMs,
++  type OverlayPlugin,
++  type TimeFrame,
+   type SymbolInfo,
+ } from '@tradecanvas/chart';
+ import { ChartWidget, type ToolbarDropdownHandle } from '@tradecanvas/chart/widget';
+@@ -25,8 +30,21 @@
+ if (!container) throw new Error('index.html needs an element with id="chart"');
+ 
+ let baseLayerEnabled = false;
++let ict4LayerEnabled = false;
++let chartTimeframe: TimeFrame = '15m';
+ let ictLayersDropdown: ToolbarDropdownHandle | undefined;
+ const baseLayerOverlay = createIctBaseOverlay();
++const ict4ContentOverlay = createIct4Overlay();
++const ict4Overlay: OverlayPlugin = {
++  descriptor: { id: 'ict4-layer', name: 'ICT 4 — Candle Names & Zones', layer: 'overlay' },
++  enabled: false,
++  render(ctx, context) {
++    if (!this.enabled) return;
++    const closedBars = excludeFormingLastBar(context.data, timeframeToMs(chartTimeframe), Date.now());
++    ict4ContentOverlay.enabled = true;
++    ict4ContentOverlay.render(ctx, { ...context, data: closedBars });
++  },
++};
+ const widget = new ChartWidget(container, {
+   // Coinbase public candles via REST polling; no API key is needed.
+   adapter: new CoinbaseAdapter(),
+@@ -44,9 +62,15 @@
+   // Runs once the chart is built. Indicators and the drawing sidebar are on by
+   // default; these two are only a starting point (Indicators button to add more).
+   onReady: (chart, w) => {
++    chartTimeframe = w.getTimeframe();
++    chart.on('timeframeChange', (event) => {
++      chartTimeframe = event.payload.timeframe as TimeFrame;
++      chart.requestRender();
++    });
+     chart.addIndicator('ema', { period: 50 });
+     chart.addIndicator('rsi', { period: 14 });
+     chart.plugins.register({ kind: 'overlay', plugin: baseLayerOverlay });
++    chart.plugins.register({ kind: 'overlay', plugin: ict4Overlay });
+ 
+     // Keep model layers grouped in this single, compact dropdown.
+     ictLayersDropdown = w.addToolbarDropdown({
+@@ -62,6 +86,15 @@
+           onSelect: () => {
+             baseLayerEnabled = !baseLayerEnabled;
+             baseLayerOverlay.enabled = baseLayerEnabled;
++            chart.requestRender();
++          },
++        },
++        {
++          label: 'ICT 4 — Candle Names & Zones',
++          checked: ict4LayerEnabled,
++          onSelect: () => {
++            ict4LayerEnabled = !ict4LayerEnabled;
++            ict4Overlay.enabled = ict4LayerEnabled;
+             chart.requestRender();
+           },
+         },
+--- a/package.json
++++ b/package.json
+@@ -8,7 +8,7 @@
+     "build": "tsc && vite build",
+     "preview": "vite preview",
+     "typecheck": "tsc",
+-    "test": "node --experimental-strip-types --test tests/ict-base/*.test.ts"
++    "test": "node --experimental-strip-types --test tests/ict-base/*.test.ts tests/ict4/*.test.ts"
+   },
+   "dependencies": {
+     "@tradecanvas/chart": "^2.11.1"
+diff --git a/src/ict-models/ict4/candle.ts b/src/ict-models/ict4/candle.ts
+new file mode 100644
+--- /dev/null
++++ b/src/ict-models/ict4/candle.ts
+@@ -0,0 +1,2 @@
++/** Minimal OHLC candle shape used by ICT 4. */
++export interface Candle { time: number; open: number; high: number; low: number; close: number; }
+diff --git a/src/ict-models/ict4/patterns.ts b/src/ict-models/ict4/patterns.ts
+new file mode 100644
+--- /dev/null
++++ b/src/ict-models/ict4/patterns.ts
+@@ -0,0 +1,163 @@
++import type { Candle } from './candle.ts';
++
++export type CandlePattern =
++  | 'hammer'
++  | 'inverted-hammer'
++  | 'shooting-star'
++  | 'hanging-man'
++  | 'bullish-engulfing'
++  | 'bearish-engulfing'
++  | 'morning-star'
++  | 'evening-star'
++  | 'bullish-marubozu'
++  | 'bearish-marubozu'
++  | 'none';
++
++export interface CandleAnatomy {
++  body: number;
++  range: number;
++  upperWick: number;
++  lowerWick: number;
++  bodyRatio: number;
++  closePosition: number;
++  bullish: boolean;
++  bearish: boolean;
++}
++
++export interface CandlePatternResult {
++  pattern: CandlePattern;
++  anatomy: CandleAnatomy;
++}
++
++const EPSILON = 1e-12;
++const MARUBOZU_MAX_WICK_RATIO = 0.1;
++const STAR_MAX_MIDDLE_BODY_RATIO = 0.35;
++const STAR_MIN_OUTER_BODY_RATIO = 0.5;
++const STAR_MAX_MIDDLE_VS_FIRST_BODY = 0.5;
++const ENGULFING_MIN_BODY_RATIO = 0.5;
++const SIGNIFICANCE_LOOKBACK = 14;
++const MIN_RANGE_VS_AVERAGE = 0.8;
++
++export function getCandleAnatomy(candle: Candle): CandleAnatomy {
++  const body = Math.abs(candle.close - candle.open);
++  const range = Math.max(candle.high - candle.low, EPSILON);
++  const upperWick = Math.max(0, candle.high - Math.max(candle.open, candle.close));
++  const lowerWick = Math.max(0, Math.min(candle.open, candle.close) - candle.low);
++  return {
++    body,
++    range,
++    upperWick,
++    lowerWick,
++    bodyRatio: body / range,
++    closePosition: (candle.close - candle.low) / range,
++    bullish: candle.close > candle.open,
++    bearish: candle.close < candle.open,
++  };
++}
++
++function detectSingleCandle(candle: Candle): CandlePatternResult {
++  const anatomy = getCandleAnatomy(candle);
++  const marubozu = anatomy.bodyRatio >= 0.8 &&
++    anatomy.upperWick / anatomy.range <= MARUBOZU_MAX_WICK_RATIO &&
++    anatomy.lowerWick / anatomy.range <= MARUBOZU_MAX_WICK_RATIO;
++  if (marubozu && anatomy.bullish) return { pattern: 'bullish-marubozu', anatomy };
++  if (marubozu && anatomy.bearish) return { pattern: 'bearish-marubozu', anatomy };
++
++  const lowerWickShape = anatomy.lowerWick >= Math.max(anatomy.body * 2, EPSILON) &&
++    anatomy.upperWick <= Math.max(anatomy.body, EPSILON) && anatomy.closePosition >= 0.65;
++  if (lowerWickShape) {
++    return { pattern: anatomy.bearish ? 'hanging-man' : 'hammer', anatomy };
++  }
++  const upperWickShape = anatomy.upperWick >= Math.max(anatomy.body * 2, EPSILON) &&
++    anatomy.lowerWick <= Math.max(anatomy.body, EPSILON);
++  if (upperWickShape && anatomy.closePosition <= 0.35) return { pattern: 'shooting-star', anatomy };
++  if (upperWickShape && anatomy.closePosition >= 0.35) return { pattern: 'inverted-hammer', anatomy };
++  return { pattern: 'none', anatomy };
++}
++
++function detectEngulfing(previous: Candle, current: Candle): CandlePatternResult {
++  const anatomy = getCandleAnatomy(current);
++  const previousAnatomy = getCandleAnatomy(previous);
++  const decisive = anatomy.bodyRatio >= ENGULFING_MIN_BODY_RATIO;
++  if (decisive && previousAnatomy.bearish && anatomy.bullish &&
++      current.open <= previous.close && current.close >= previous.open) {
++    return { pattern: 'bullish-engulfing', anatomy };
++  }
++  if (decisive && previousAnatomy.bullish && anatomy.bearish &&
++      current.open >= previous.close && current.close <= previous.open) {
++    return { pattern: 'bearish-engulfing', anatomy };
++  }
++  return { pattern: 'none', anatomy };
++}
++
++function detectStar(first: Candle, middle: Candle, third: Candle): CandlePatternResult {
++  const firstA = getCandleAnatomy(first);
++  const middleA = getCandleAnatomy(middle);
++  const thirdA = getCandleAnatomy(third);
++  const middleSmall = middleA.bodyRatio <= STAR_MAX_MIDDLE_BODY_RATIO &&
++    middleA.body <= firstA.body * STAR_MAX_MIDDLE_VS_FIRST_BODY;
++  const outerSolid = firstA.bodyRatio >= STAR_MIN_OUTER_BODY_RATIO &&
++    thirdA.bodyRatio >= STAR_MIN_OUTER_BODY_RATIO;
++  const midpoint = (first.open + first.close) / 2;
++  if (outerSolid && firstA.bearish && middleSmall && thirdA.bullish && third.close > midpoint) {
++    return { pattern: 'morning-star', anatomy: thirdA };
++  }
++  if (outerSolid && firstA.bullish && middleSmall && thirdA.bearish && third.close < midpoint) {
++    return { pattern: 'evening-star', anatomy: thirdA };
++  }
++  return { pattern: 'none', anatomy: thirdA };
++}
++
++function significant(candles: readonly Candle[], index: number): boolean {
++  const start = Math.max(0, index - SIGNIFICANCE_LOOKBACK);
++  const count = index - start;
++  if (count < 3) return true;
++  let total = 0;
++  for (let i = start; i < index; i += 1) total += candles[i]!.high - candles[i]!.low;
++  const current = candles[index]!;
++  return current.high - current.low >= total / count * MIN_RANGE_VS_AVERAGE;
++}
++
++/** Classify a completed candle using the same named pattern set as ICT 6. */
++export function detectCandlePatternAt(candles: readonly Candle[], index: number): CandlePatternResult {
++  const current = candles[index];
++  if (!current) return { pattern: 'none', anatomy: getCandleAnatomy({
++    time: 0, open: 0, high: 0, low: 0, close: 0,
++  }) };
++  if (!significant(candles, index)) return { pattern: 'none', anatomy: getCandleAnatomy(current) };
++  if (index >= 2) {
++    const star = detectStar(candles[index - 2]!, candles[index - 1]!, current);
++    if (star.pattern !== 'none') return star;
++  }
++  if (index > 0) {
++    const engulfing = detectEngulfing(candles[index - 1]!, current);
++    if (engulfing.pattern !== 'none') return engulfing;
++  }
++  return detectSingleCandle(current);
++}
++
++export const PATTERN_LABEL: Partial<Record<CandlePattern, string>> = {
++  hammer: 'Hammer',
++  'inverted-hammer': 'Inverted Hammer',
++  'shooting-star': 'Shooting Star',
++  'hanging-man': 'Hanging Man',
++  'bullish-engulfing': 'Engulfing',
++  'bearish-engulfing': 'Engulfing',
++  'morning-star': 'Morning Star',
++  'evening-star': 'Evening Star',
++  'bullish-marubozu': 'Marubozu',
++  'bearish-marubozu': 'Marubozu',
++};
++
++export const PATTERN_COLOR: Partial<Record<CandlePattern, string>> = {
++  hammer: '#22d3ee',
++  'inverted-hammer': '#67e8f9',
++  'shooting-star': '#f59e0b',
++  'hanging-man': '#fbbf24',
++  'bullish-engulfing': '#39ff14',
++  'bearish-engulfing': '#ff3b5c',
++  'morning-star': '#4ade80',
++  'evening-star': '#fb7185',
++  'bullish-marubozu': '#16a34a',
++  'bearish-marubozu': '#dc2626',
++};
+diff --git a/src/ict-models/ict4/reference-order-blocks.ts b/src/ict-models/ict4/reference-order-blocks.ts
+new file mode 100644
+--- /dev/null
++++ b/src/ict-models/ict4/reference-order-blocks.ts
+@@ -0,0 +1,265 @@
++import type { Candle } from './candle.ts';
++
++export type ReferenceStructureKind = 'internal' | 'swing';
++export type ReferenceDirection = 'bullish' | 'bearish';
++export type ReferenceVolatilityFilter = 'atr' | 'mean-range';
++export type ReferenceMitigationSource = 'high-low' | 'close';
++export type ReferenceColorStyle = 'colored' | 'monochrome';
++
++export interface ReferenceOrderBlockSettings {
++  internalLength: number;
++  swingLength: number;
++  maxOrderBlocks: number;
++  volatilityFilter: ReferenceVolatilityFilter;
++  mitigationSource: ReferenceMitigationSource;
++  fillOpacityPercent: number;
++  colorStyle: ReferenceColorStyle;
++  lookbackDays: number;
++  showInternal: boolean;
++  showSwing: boolean;
++}
++
++/** Defaults match the OB-related settings in the uploaded reference indicator. */
++export const DEFAULT_REFERENCE_ORDER_BLOCK_SETTINGS: ReferenceOrderBlockSettings = {
++  internalLength: 5,
++  swingLength: 50,
++  maxOrderBlocks: 5,
++  volatilityFilter: 'atr',
++  mitigationSource: 'high-low',
++  fillOpacityPercent: 20,
++  colorStyle: 'colored',
++  lookbackDays: 3,
++  showInternal: true,
++  showSwing: false,
++};
++
++export interface ReferenceOrderBlock {
++  kind: ReferenceStructureKind;
++  direction: ReferenceDirection;
++  sourceIndex: number;
++  pivotIndex: number;
++  breakIndex: number;
++  high: number;
++  low: number;
++}
++
++interface Pivot {
++  index: number;
++  price: number;
++  crossed: boolean;
++}
++
++interface StructureState {
++  leg: ReferenceDirection;
++  high?: Pivot;
++  low?: Pivot;
++}
++
++interface ScopeState {
++  kind: ReferenceStructureKind;
++  length: number;
++  structure: StructureState;
++  blocks: ReferenceOrderBlock[];
++}
++
++const ATR_PERIOD = 200;
++const HIGH_VOLATILITY_MULTIPLE = 2;
++const MAX_STORED_BLOCKS_PER_SCOPE = 100;
++
++function trueRange(candle: Candle, previousClose?: number): number {
++  if (previousClose === undefined) return candle.high - candle.low;
++  return Math.max(
++    candle.high - candle.low,
++    Math.abs(candle.high - previousClose),
++    Math.abs(candle.low - previousClose),
++  );
++}
++
++function parsedExtremes(
++  bars: readonly Candle[],
++  filter: ReferenceVolatilityFilter,
++): { highs: number[]; lows: number[] } {
++  const ranges = bars.map((bar, index) => trueRange(bar, index > 0 ? bars[index - 1].close : undefined));
++  const prefix: number[] = [];
++  let cumulative = 0;
++  for (const range of ranges) {
++    cumulative += range;
++    prefix.push(cumulative);
++  }
++
++  const highs: number[] = [];
++  const lows: number[] = [];
++  let atr: number | undefined;
++  for (let index = 0; index < bars.length; index += 1) {
++    let volatility: number | undefined;
++    if (filter === 'atr') {
++      if (index === ATR_PERIOD - 1) {
++        atr = ranges.slice(0, ATR_PERIOD).reduce((sum, value) => sum + value, 0) / ATR_PERIOD;
++      } else if (index >= ATR_PERIOD && atr !== undefined) {
++        atr += (ranges[index] - atr) / ATR_PERIOD;
++      }
++      volatility = atr;
++    } else if (index > 0) {
++      // Mirrors cumulative mean true range divided by bar_index in the reference.
++      volatility = prefix[index] / index;
++    }
++
++    const candle = bars[index];
++    const isHighVolatility = volatility !== undefined &&
++      candle.high - candle.low >= HIGH_VOLATILITY_MULTIPLE * volatility;
++    highs.push(isHighVolatility ? candle.low : candle.high);
++    lows.push(isHighVolatility ? candle.high : candle.low);
++  }
++  return { highs, lows };
++}
++
++function updateStructure(state: StructureState, bars: readonly Candle[], index: number, length: number): void {
++  const candidateIndex = index - length;
++  if (candidateIndex < 0) return;
++
++  const candidate = bars[candidateIndex];
++  let highestFollowing = Number.NEGATIVE_INFINITY;
++  let lowestFollowing = Number.POSITIVE_INFINITY;
++  for (let following = candidateIndex + 1; following <= index; following += 1) {
++    highestFollowing = Math.max(highestFollowing, bars[following].high);
++    lowestFollowing = Math.min(lowestFollowing, bars[following].low);
++  }
++
++  const newLegHigh = candidate.high > highestFollowing;
++  const newLegLow = candidate.low < lowestFollowing;
++  if (newLegHigh) {
++    if (state.leg !== 'bearish') {
++      state.leg = 'bearish';
++      state.high = { index: candidateIndex, price: candidate.high, crossed: false };
++    }
++  } else if (newLegLow && state.leg !== 'bullish') {
++    state.leg = 'bullish';
++    state.low = { index: candidateIndex, price: candidate.low, crossed: false };
++  }
++}
++
++function selectOrderBlockSource(
++  parsedHighs: readonly number[],
++  parsedLows: readonly number[],
++  pivotIndex: number,
++  breakIndex: number,
++  direction: ReferenceDirection,
++): number | undefined {
++  let selectedIndex: number | undefined;
++  let selectedExtreme = direction === 'bullish'
++    ? Number.POSITIVE_INFINITY
++    : Number.NEGATIVE_INFINITY;
++
++  // The reference scans from the pivot up to, but not including, the break candle.
++  for (let index = pivotIndex; index < breakIndex; index += 1) {
++    const value = direction === 'bullish' ? parsedLows[index] : parsedHighs[index];
++    const isMoreExtreme = direction === 'bullish'
++      ? value < selectedExtreme
++      : value > selectedExtreme;
++    if (isMoreExtreme) {
++      selectedExtreme = value;
++      selectedIndex = index;
++    }
++  }
++  return selectedIndex;
++}
++
++function isMitigated(
++  block: ReferenceOrderBlock,
++  candle: Candle,
++  source: ReferenceMitigationSource,
++): boolean {
++  if (block.direction === 'bearish') {
++    return (source === 'close' ? candle.close : candle.high) > block.high;
++  }
++  return (source === 'close' ? candle.close : candle.low) < block.low;
++}
++
++function createScope(kind: ReferenceStructureKind, length: number): ScopeState {
++  return {
++    kind,
++    length: Math.max(1, Math.floor(length)),
++    structure: { leg: 'bearish' },
++    blocks: [],
++  };
++}
++
++/**
++ * Independently calculates the optional reference-style order-block layer.
++ * This analyzer is used only by the independent ICT 4 model.
++ */
++export function analyzeReferenceOrderBlocks(
++  bars: readonly Candle[],
++  partialSettings: Partial<ReferenceOrderBlockSettings> = {},
++): ReferenceOrderBlock[] {
++  const settings = { ...DEFAULT_REFERENCE_ORDER_BLOCK_SETTINGS, ...partialSettings };
++  const scopes: ScopeState[] = [];
++  if (settings.showInternal) scopes.push(createScope('internal', settings.internalLength));
++  if (settings.showSwing) scopes.push(createScope('swing', settings.swingLength));
++  if (scopes.length === 0 || bars.length < 2) return [];
++
++  const { highs: parsedHighs, lows: parsedLows } = parsedExtremes(bars, settings.volatilityFilter);
++  for (let index = 0; index < bars.length; index += 1) {
++    const candle = bars[index];
++    const previousClose = index > 0 ? bars[index - 1].close : undefined;
++
++    for (const scope of scopes) {
++      scope.blocks = scope.blocks.filter((block) =>
++        index <= block.breakIndex || !isMitigated(block, candle, settings.mitigationSource));
++      const previousHighLevel = scope.structure.high?.price;
++      const previousLowLevel = scope.structure.low?.price;
++      updateStructure(scope.structure, bars, index, scope.length);
++
++      const highPivot = scope.structure.high;
++      if (highPivot && !highPivot.crossed && previousClose !== undefined &&
++          previousHighLevel !== undefined && previousClose <= previousHighLevel &&
++          candle.close > highPivot.price) {
++        highPivot.crossed = true;
++        const sourceIndex = selectOrderBlockSource(
++          parsedHighs, parsedLows, highPivot.index, index, 'bullish',
++        );
++        if (sourceIndex !== undefined) {
++          scope.blocks.push({
++            kind: scope.kind,
++            direction: 'bullish',
++            sourceIndex,
++            pivotIndex: highPivot.index,
++            breakIndex: index,
++            high: parsedHighs[sourceIndex],
++            low: parsedLows[sourceIndex],
++          });
++        }
++      }
++
++      const lowPivot = scope.structure.low;
++      if (lowPivot && !lowPivot.crossed && previousClose !== undefined &&
++          previousLowLevel !== undefined && previousClose >= previousLowLevel &&
++          candle.close < lowPivot.price) {
++        lowPivot.crossed = true;
++        const sourceIndex = selectOrderBlockSource(
++          parsedHighs, parsedLows, lowPivot.index, index, 'bearish',
++        );
++        if (sourceIndex !== undefined) {
++          scope.blocks.push({
++            kind: scope.kind,
++            direction: 'bearish',
++            sourceIndex,
++            pivotIndex: lowPivot.index,
++            breakIndex: index,
++            high: parsedHighs[sourceIndex],
++            low: parsedLows[sourceIndex],
++          });
++        }
++      }
++
++      if (scope.blocks.length > MAX_STORED_BLOCKS_PER_SCOPE) scope.blocks.shift();
++    }
++  }
++
++  const latestTime = bars.at(-1)?.time ?? 0;
++  const cutoff = latestTime - settings.lookbackDays * 24 * 60 * 60 * 1000;
++  return scopes
++    .flatMap((scope) => scope.blocks)
++    .filter((block) => bars[block.sourceIndex]?.time >= cutoff && bars[block.breakIndex]?.time >= cutoff)
++    .sort((left, right) => left.breakIndex - right.breakIndex || left.sourceIndex - right.sourceIndex);
++}
+diff --git a/src/ict-models/ict4/overlay-2.ts b/src/ict-models/ict4/overlay-2.ts
+new file mode 100644
+--- /dev/null
++++ b/src/ict-models/ict4/overlay-2.ts
+@@ -0,0 +1,270 @@
++import { overlayScale, type OverlayPlugin } from '@tradecanvas/chart';
++import {
++  analyzeReferenceOrderBlocks,
++  DEFAULT_REFERENCE_ORDER_BLOCK_SETTINGS,
++  type ReferenceOrderBlock,
++} from './reference-order-blocks.ts';
++import type { Candle } from './candle.ts';
++import { PATTERN_COLOR, PATTERN_LABEL, detectCandlePatternAt } from './patterns.ts';
++
++interface BreakEvent {
++  index: number;
++  pivotIndex: number;
++  price: number;
++  direction: 'bullish' | 'bearish';
++  label: 'BOS' | 'CHoCH';
++}
++interface Pivot { index: number; price: number; }
++interface LabelRect { left: number; top: number; width: number; height: number; }
++const SWING_STRENGTH = 2;
++const MAX_BREAKS = 18;
++const MAX_PATTERN_LABELS = 36;
++const LABEL_FONT = '600 10px system-ui, -apple-system, "Segoe UI", sans-serif';
++const LABEL_PADDING_X = 5;
++const LABEL_LINE_HEIGHT = 11;
++const LABEL_CLEARANCE = 4;
++const ORDER_BLOCK_SETTINGS = {
++  ...DEFAULT_REFERENCE_ORDER_BLOCK_SETTINGS,
++  internalLength: 5,
++  swingLength: 50,
++  maxOrderBlocks: 8,
++  lookbackDays: 7,
++  showInternal: true,
++  showSwing: false,
++  fillOpacityPercent: 17,
++  colorStyle: 'colored' as const,
++};
++
++export function detectStructureBreaks(candles: readonly Candle[], strength = SWING_STRENGTH): BreakEvent[] {
++  if (candles.length < strength * 2 + 2) return [];
++  let highPivot: Pivot | undefined;
++  let lowPivot: Pivot | undefined;
++  let crossedHigh = -1;
++  let crossedLow = -1;
++  let bias: 'bullish' | 'bearish' | undefined;
++  const events: BreakEvent[] = [];
++  for (let index = strength * 2; index < candles.length; index += 1) {
++    const pivotIndex = index - strength;
++    if (pivotIndex >= strength) {
++      const candidate = candles[pivotIndex]!;
++      let swingHigh = true;
++      let swingLow = true;
++      for (let offset = 1; offset <= strength; offset += 1) {
++        const left = candles[pivotIndex - offset]!;
++        const right = candles[pivotIndex + offset]!;
++        if (candidate.high <= left.high || candidate.high < right.high) swingHigh = false;
++        if (candidate.low >= left.low || candidate.low > right.low) swingLow = false;
++      }
++      if (swingHigh) highPivot = { index: pivotIndex, price: candidate.high };
++      if (swingLow) lowPivot = { index: pivotIndex, price: candidate.low };
++    }
++    const previous = candles[index - 1]!;
++    const current = candles[index]!;
++    if (highPivot && highPivot.index !== crossedHigh && previous.close <= highPivot.price && current.close > highPivot.price) {
++      const direction = 'bullish';
++      events.push({ index, pivotIndex: highPivot.index, price: highPivot.price, direction,
++        label: bias === 'bearish' ? 'CHoCH' : 'BOS' });
++      bias = direction;
++      crossedHigh = highPivot.index;
++    } else if (lowPivot && lowPivot.index !== crossedLow && previous.close >= lowPivot.price && current.close < lowPivot.price) {
++      const direction = 'bearish';
++      events.push({ index, pivotIndex: lowPivot.index, price: lowPivot.price, direction,
++        label: bias === 'bullish' ? 'CHoCH' : 'BOS' });
++      bias = direction;
++      crossedLow = lowPivot.index;
++    }
++  }
++  return events;
++}
++
++function colorForBlock(block: ReferenceOrderBlock): string {
++  return block.direction === 'bullish' ? '#3179f5' : '#f77c80';
++}
++function drawOrderBlock(
++  ctx: CanvasRenderingContext2D,
++  block: ReferenceOrderBlock,
++  scale: ReturnType<typeof overlayScale>,
++  visibleFrom: number,
++  visibleTo: number,
++): void {
++  if (block.sourceIndex > visibleTo || block.breakIndex > visibleTo) return;
++  const left = scale.indexToX(Math.max(block.sourceIndex, visibleFrom));
++  const right = scale.indexToX(visibleTo) + scale.barWidth / 2;
++  if (right <= left) return;
++  const y1 = scale.priceToY(block.high);
++  const y2 = scale.priceToY(block.low);
++  const top = Math.min(y1, y2);
++  const height = Math.max(2, Math.abs(y2 - y1));
++  const color = colorForBlock(block);
++  ctx.save();
++  ctx.fillStyle = block.direction === 'bullish' ? 'rgba(49,121,245,0.10)' : 'rgba(247,124,128,0.10)';
++  ctx.fillRect(left, top, right - left, height);
++  ctx.font = LABEL_FONT;
++  ctx.textAlign = 'left';
++  ctx.textBaseline = 'middle';
++  ctx.fillStyle = color;
++  ctx.fillText(block.direction === 'bullish' ? 'DEMAND' : 'SUPPLY', Math.max(left + 4, 4), top + 9);
++  ctx.restore();
++}
++
++function drawPatternTag(
++  ctx: CanvasRenderingContext2D,
++  text: string,
++  centerX: number,
++  centerY: number,
++  color: string,
++): LabelRect {
++  const lines = text.split(' ');
++  const width = Math.ceil(Math.max(...lines.map((line) => ctx.measureText(line).width)) + LABEL_PADDING_X * 2);
++  const height = Math.max(17, lines.length * LABEL_LINE_HEIGHT + 6);
++  const left = centerX - width / 2;
++  const top = centerY - height / 2;
++  ctx.fillStyle = 'rgba(11,15,22,0.9)';
++  ctx.fillRect(left, top, width, height);
++  ctx.strokeStyle = color;
++  ctx.lineWidth = 1;
++  ctx.strokeRect(left, top, width, height);
++  ctx.fillStyle = color;
++  ctx.textAlign = 'center';
++  ctx.textBaseline = 'middle';
++  lines.forEach((line, index) => {
++    const lineY = top + height / 2 + (index - (lines.length - 1) / 2) * LABEL_LINE_HEIGHT;
++    ctx.fillText(line, left + width / 2, lineY);
++  });
++  return { left, top, width, height };
++}
++
++function overlaps(a: LabelRect, b: LabelRect): boolean {
++  return a.left < b.left + b.width + LABEL_CLEARANCE &&
++    a.left + a.width + LABEL_CLEARANCE > b.left &&
++    a.top < b.top + b.height + LABEL_CLEARANCE &&
++    a.top + a.height + LABEL_CLEARANCE > b.top;
++}
++
++function drawStructure(
++  ctx: CanvasRenderingContext2D,
++  event: BreakEvent,
++  scale: ReturnType<typeof overlayScale>,
++  visibleFrom: number,
++): LabelRect | undefined {
++  const color = event.direction === 'bullish' ? '#34d399' : '#fb7185';
++  const startX = scale.indexToX(Math.max(event.pivotIndex, visibleFrom));
++  const endX = scale.indexToX(event.index);
++  if (endX <= startX) return;
++  const y = scale.priceToY(event.price);
++  ctx.save();
++  ctx.strokeStyle = color;
++  ctx.globalAlpha = 0.75;
++  ctx.lineWidth = 1;
++  ctx.setLineDash(event.label === 'CHoCH' ? [4, 3] : []);
++  ctx.beginPath();
++  ctx.moveTo(startX, y);
++  ctx.lineTo(endX, y);
++  ctx.stroke();
++  ctx.setLineDash([]);
++  ctx.fillStyle = color;
++  for (const x of [startX, endX]) {
++    ctx.beginPath();
++    ctx.arc(x, y, 2.5, 0, Math.PI * 2);
++    ctx.fill();
++  }
++  ctx.globalAlpha = 1;
++  ctx.font = LABEL_FONT;
++  ctx.fillStyle = color;
++  ctx.textAlign = 'center';
++  ctx.textBaseline = 'middle';
++  // Plain lettering keeps the structure label cleaner and gives it a clearer gap from the line.
++  const labelX = (startX + endX) / 2;
++  const labelY = y - 21;
++  ctx.fillText(event.label, labelX, labelY);
++  ctx.restore();
++  const width = ctx.measureText(event.label).width;
++  return { left: labelX - width / 2, top: labelY - 6, width, height: 12 };
++}
++
++function drawPatternLabels(
++  ctx: CanvasRenderingContext2D,
++  candles: readonly Candle[],
++  scale: ReturnType<typeof overlayScale>,
++  visibleFrom: number,
++  visibleTo: number,
++  occupied: LabelRect[],
++): void {
++  const detected: Array<{ index: number; name: string; color: string }> = [];
++  for (let index = visibleFrom; index <= visibleTo; index += 1) {
++    const pattern = detectCandlePatternAt(candles, index).pattern;
++    const name = PATTERN_LABEL[pattern];
++    const color = PATTERN_COLOR[pattern];
++    if (name && color) detected.push({ index, name, color });
++  }
++  const selected = detected.slice(-MAX_PATTERN_LABELS);
++  for (const item of selected) {
++    const candle = candles[item.index]!;
++    const x = scale.indexToX(item.index);
++    const highY = scale.priceToY(candle.high);
++    const lines = item.name.split(' ');
++    const width = Math.ceil(Math.max(...lines.map((line) => ctx.measureText(line).width)) + LABEL_PADDING_X * 2);
++    const height = Math.max(17, lines.length * LABEL_LINE_HEIGHT + 6);
++    const xOffsets = [0, -1, 1, -1.7, 1.7];
++    let placed: LabelRect | undefined;
++    // Preserve the normal anchor first; move a tag only when it would collide.
++    for (let lane = 0; lane < xOffsets.length && !placed; lane += 1) {
++      const xOffset = xOffsets[lane % xOffsets.length]! * Math.max(12, width * 0.55);
++      const left = Math.max(2, Math.min(x + xOffset - width / 2, ctx.canvas.width - width - 2));
++      for (let step = 0; step < 6; step += 1) {
++        const top = highY - 30 - height - step * (height + LABEL_CLEARANCE);
++        if (top < 2) continue;
++        const candidate = { left, top, width, height };
++        if (!occupied.some((other) => overlaps(candidate, other))) {
++          placed = candidate;
++          break;
++        }
++      }
++    }
++    // In very dense clusters, skip an unreadable tag instead of painting over another label.
++    if (!placed) continue;
++    occupied.push(placed);
++    const centerY = placed.top + placed.height / 2;
++    ctx.save();
++    ctx.strokeStyle = item.color;
++    ctx.globalAlpha = 0.8;
++    ctx.lineWidth = 1;
++    ctx.beginPath();
++    ctx.moveTo(x, highY - 2);
++    ctx.lineTo(Math.max(placed.left + 3, Math.min(x, placed.left + placed.width - 3)), placed.top + placed.height);
++    ctx.stroke();
++    ctx.globalAlpha = 1;
++    drawPatternTag(ctx, item.name, placed.left + placed.width / 2, centerY, item.color);
++    ctx.restore();
++  }
++}
++
++export function createIct4Overlay(): OverlayPlugin {
++  return {
++    descriptor: { id: 'ict-4', name: 'ICT 4 — Candle Names & Zones', layer: 'overlay' },
++    enabled: false,
++    render(ctx, context) {
++      if (!this.enabled || context.data.length === 0) return;
++      const candles = context.data as readonly Candle[];
++      const scale = overlayScale(context);
++      if (scale.visible.to < scale.visible.from) return;
++      const visibleFrom = Math.max(0, Math.floor(scale.visible.from));
++      const visibleTo = Math.min(candles.length - 1, Math.ceil(scale.visible.to));
++      ctx.save();
++      for (const block of analyzeReferenceOrderBlocks(candles, ORDER_BLOCK_SETTINGS).slice(-ORDER_BLOCK_SETTINGS.maxOrderBlocks)) {
++        drawOrderBlock(ctx, block, scale, visibleFrom, visibleTo);
++      }
++      const breaks = detectStructureBreaks(candles)
++        .filter((event) => event.index >= visibleFrom && event.index <= visibleTo)
++        .slice(-MAX_BREAKS);
++      const occupiedLabels: LabelRect[] = [];
++      for (const event of breaks) {
++        const rect = drawStructure(ctx, event, scale, visibleFrom);
++        if (rect) occupiedLabels.push(rect);
++      }
++      ctx.font = LABEL_FONT;
++      drawPatternLabels(ctx, candles, scale, visibleFrom, visibleTo, occupiedLabels);
++      ctx.restore();
++    },
++  };
++}
+diff --git a/src/chart/closed-bars.ts b/src/chart/closed-bars.ts
+new file mode 100644
+--- /dev/null
++++ b/src/chart/closed-bars.ts
+@@ -0,0 +1,23 @@
++export interface TimestampedBar {
++  time: number;
++}
++
++/**
++ * Return the available bars up to the last completed candle. Chart OHLC bars do
++ * not carry a confirmed flag, so use the timeframe boundary; if it cannot be
++ * determined (for example, a tick timeframe), treat the latest bar as forming.
++ */
++export function excludeFormingLastBar<T extends TimestampedBar>(
++  bars: T[],
++  timeframeMs: number,
++  nowMs: number,
++): T[] {
++  const latest = bars.at(-1);
++  if (!latest) return bars;
++
++  if (!Number.isFinite(timeframeMs) || timeframeMs <= 0 || nowMs < latest.time + timeframeMs) {
++    return bars.slice(0, -1);
++  }
++
++  return bars;
++}
+diff --git a/tests/ict4/patterns.test.ts b/tests/ict4/patterns.test.ts
+new file mode 100644
+--- /dev/null
++++ b/tests/ict4/patterns.test.ts
+@@ -0,0 +1,41 @@
++import assert from 'node:assert/strict';
++import test from 'node:test';
++import type { Candle } from '../../src/ict-models/ict4/candle.ts';
++import { detectCandlePatternAt } from '../../src/ict-models/ict4/patterns.ts';
++import { detectStructureBreaks } from '../../src/ict-models/ict4/overlay-2.ts';
++
++function candle(time: number, open: number, high: number, low: number, close: number): Candle {
++  return { time, open, high, low, close };
++}
++
++test('ICT 4 names common single-candle patterns', () => {
++  assert.equal(detectCandlePatternAt([candle(1, 99, 101, 90, 100)], 0).pattern, 'hammer');
++  assert.equal(detectCandlePatternAt([candle(1, 100, 111, 99.9, 101)], 0).pattern, 'shooting-star');
++  assert.equal(detectCandlePatternAt([candle(1, 100, 110.5, 99.5, 110)], 0).pattern, 'bullish-marubozu');
++  assert.equal(detectCandlePatternAt([candle(1, 110, 110.5, 99.5, 100)], 0).pattern, 'bearish-marubozu');
++});
++
++test('ICT 4 names engulfing and three-candle star patterns', () => {
++  const bullishEngulf = [candle(1, 105, 106, 99, 100), candle(2, 99, 108, 98, 107)];
++  assert.equal(detectCandlePatternAt(bullishEngulf, 1).pattern, 'bullish-engulfing');
++  const morningStar = [candle(1, 100, 101, 89, 90), candle(2, 91, 91.5, 90.5, 90.8), candle(3, 90, 99, 89, 98)];
++  assert.equal(detectCandlePatternAt(morningStar, 2).pattern, 'morning-star');
++  const eveningStar = [candle(1, 90, 101, 89, 100), candle(2, 99, 99.5, 98.5, 99.2), candle(3, 100, 101, 91, 92)];
++  assert.equal(detectCandlePatternAt(eveningStar, 2).pattern, 'evening-star');
++});
++
++test('ICT 4 confirms a close above a confirmed swing as BOS', () => {
++  const bars = [
++    candle(1, 7, 8, 5, 7),
++    candle(2, 8, 9, 6, 8),
++    candle(3, 9, 10, 7, 9),
++    candle(4, 8, 9, 6, 8),
++    candle(5, 8, 8.5, 6, 8),
++    candle(6, 8, 11, 7, 11),
++  ];
++  const breaks = detectStructureBreaks(bars, 2);
++  assert.equal(breaks.length, 1);
++  assert.equal(breaks[0]?.label, 'BOS');
++  assert.equal(breaks[0]?.direction, 'bullish');
++  assert.equal(breaks[0]?.pivotIndex, 2);
++});

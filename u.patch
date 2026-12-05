@@ -1,0 +1,114 @@
+diff --git a/src/ict3/supply-demand-overlay.ts b/src/ict3/supply-demand-overlay.ts
+index edf718e..0da9758 100644
+--- a/src/ict3/supply-demand-overlay.ts
++++ b/src/ict3/supply-demand-overlay.ts
+@@ -14,7 +14,7 @@ import {
+   type LondonSessionWindow,
+ } from './session.ts';
+ 
+-const FONT = '600 10px system-ui, -apple-system, "Segoe UI", sans-serif';
++const FONT = '700 12px system-ui, -apple-system, "Segoe UI", sans-serif';
+ const RIGHT_EXTEND_BARS = 3;
+ // Everything outside the session window stays visible, just dimmed.
+ const OUTSIDE_SESSION_ALPHA = 0.3;
+@@ -24,10 +24,10 @@ const MAX_VISIBLE_ZONES = 8;
+ const SUPPLY = { fill: 'rgba(16, 185, 129, 0.12)' };
+ const DEMAND = { fill: 'rgba(49, 121, 245, 0.2)' };
+ const STEP_COLORS = {
+-  entry: '#cbd5e1',
+-  retest: '#fbbf24',
+-  trigger: '#38bdf8',
+-  trade: '#34d399',
++  entry: '#f1f5f9',
++  retest: '#facc15',
++  trigger: '#22d3ee',
++  trade: '#4ade80',
+ };
+ const STRUCTURE_COLORS: Record<StructureDirection, { line: string; text: string }> = {
+   bullish: { line: 'rgba(52, 211, 153, 0.62)', text: '#a7f3d0' },
+@@ -44,14 +44,17 @@ function drawTag(
+   placedLabels: LabelBox[],
+   aboveOnly = false,
+ ): void {
+-  const paddingX = 5;
++  const paddingX = 6;
+   const width = Math.ceil(ctx.measureText(text).width + paddingX * 2);
+-  const height = 16;
++  const height = 20;
+   const left = Math.max(2, Math.min(x, ctx.canvas.width - width - 2));
+   const top = placeLabelTop(left, y - 8, width, height, ctx.canvas.height, placedLabels, 3, aboveOnly);
+   placedLabels.push({ left, top, width, height });
+-  ctx.fillStyle = 'rgba(8, 12, 18, 0.9)';
++  ctx.fillStyle = 'rgba(5, 10, 18, 0.98)';
+   ctx.fillRect(left, top, width, height);
++  ctx.strokeStyle = color;
++  ctx.lineWidth = 1;
++  ctx.strokeRect(left, top, width, height);
+   ctx.fillStyle = color;
+   ctx.textAlign = 'left';
+   ctx.textBaseline = 'middle';
+@@ -93,7 +96,6 @@ function drawZoneStepMarkers(
+   scale: ReturnType<typeof overlayScale>,
+   data: readonly Candle[],
+   placedLabels: LabelBox[],
+-  sessionWindow: LondonSessionWindow,
+ ): void {
+   const steps = [
+     { index: zone.entryIndex, label: 'ENTRY', color: STEP_COLORS.entry },
+@@ -107,15 +109,16 @@ function drawZoneStepMarkers(
+     if (step.index === undefined || step.index < scale.visible.from || step.index > scale.visible.to) continue;
+     const candle = data[step.index];
+     if (!candle) continue;
+-    const outside = !isWithinLondonSession(candle.time, sessionWindow);
+-    const alpha = phaseAlpha * (outside ? OUTSIDE_SESSION_ALPHA : 1);
+-    const wickY = scale.priceToY(zone.side === 'supply' ? candle.high : candle.low);
++    // Keep event markers legible even outside the London session; the zone and
++    // structure visuals retain their existing session dimming behavior.
++    const alpha = phaseAlpha;
++    const wickY = scale.priceToY(candle.high);
+     const x = scale.indexToX(step.index);
+-    const markerY = Math.max(4, Math.min(ctx.canvas.height - 4, wickY + (zone.side === 'demand' ? 10 : -10)));
++    const markerY = Math.max(6, wickY - 14);
+     ctx.save();
+     ctx.globalAlpha = alpha;
+     ctx.strokeStyle = step.color;
+-    ctx.lineWidth = 1.5;
++    ctx.lineWidth = 2;
+     ctx.beginPath();
+     ctx.moveTo(x, wickY);
+     ctx.lineTo(x, markerY);
+@@ -126,7 +129,7 @@ function drawZoneStepMarkers(
+     ctx.fill();
+     const labelWidth = Math.ceil(ctx.measureText(step.label).width + 10);
+     const labelX = Math.max(2, x - labelWidth / 2);
+-    const labelY = markerY + (zone.side === 'demand' ? 8 : -8);
++    const labelY = markerY - 16;
+     drawTag(ctx, step.label, labelX, labelY, step.color, placedLabels, true);
+     ctx.restore();
+   }
+@@ -163,7 +166,6 @@ function drawZone(
+   scale: ReturnType<typeof overlayScale>,
+   data: readonly Candle[],
+   placedLabels: LabelBox[],
+-  sessionWindow: LondonSessionWindow,
+   dim: boolean,
+ ): void {
+   const colors = zone.side === 'demand' ? DEMAND : SUPPLY;
+@@ -187,7 +189,7 @@ function drawZone(
+   ctx.fillRect(startX, top, endX - startX, height);
+   ctx.restore();
+ 
+-  drawZoneStepMarkers(ctx, zone, scale, data, placedLabels, sessionWindow);
++  drawZoneStepMarkers(ctx, zone, scale, data, placedLabels);
+ }
+ 
+ export function createSupplyDemandOverlay(
+@@ -230,7 +232,7 @@ export function createSupplyDemandOverlay(
+       for (const zone of zones) {
+         drawZone(
+           ctx, zone, scale, candles,
+-          placedLabels, sessionWindow, !zoneInSession(zone),
++          placedLabels, !zoneInSession(zone),
+         );
+       }
+       ctx.restore();
