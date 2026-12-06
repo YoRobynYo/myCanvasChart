@@ -164,10 +164,12 @@ grid = new ChartWidgetGrid(container, {
   onChartAdd: configureChart,
 });
 
-// Place the existing multi-screen layout picker immediately after Replay.
+// Place the existing multi-screen picker immediately after the persistent
+// Replay-sync control, not after a chart-specific Bar Replay button.
 const multiScreenButton = chartContainer.querySelector<HTMLButtonElement>('.tcw-grid-layout-btn');
-const replayButton = chartContainer.querySelector<HTMLButtonElement>('[data-role="replay"]');
-if (multiScreenButton && replayButton) replayButton.after(multiScreenButton);
+const replaySyncButton = [...chartContainer.querySelectorAll<HTMLButtonElement>('.tcw-grid-bar .tcw-grid-sync')]
+  .find((button) => button.textContent?.trim() === 'Replay');
+if (multiScreenButton && replaySyncButton) replaySyncButton.after(multiScreenButton);
 
 const gridCells = chartContainer.querySelector('.tcw-grid-cells');
 if (gridCells) {
