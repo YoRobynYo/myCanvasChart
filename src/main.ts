@@ -164,6 +164,11 @@ grid = new ChartWidgetGrid(container, {
   onChartAdd: configureChart,
 });
 
+// Place the existing multi-screen layout picker immediately after Replay.
+const multiScreenButton = chartContainer.querySelector<HTMLButtonElement>('.tcw-grid-layout-btn');
+const replayButton = chartContainer.querySelector<HTMLButtonElement>('[data-role="replay"]');
+if (multiScreenButton && replayButton) replayButton.after(multiScreenButton);
+
 const gridCells = chartContainer.querySelector('.tcw-grid-cells');
 if (gridCells) {
   menuModeObserver = new MutationObserver(updateIctMenuMode);
