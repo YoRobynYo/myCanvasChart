@@ -32,10 +32,14 @@ const PAIRS: SymbolInfo[] = [
 const WIDE_SCREEN_PX = 1024;
 const container = document.getElementById('chart');
 if (!container) throw new Error('index.html needs an element with id="chart"');
+const chartContainer = container;
 
 type LayerState = { base: boolean; ict1: boolean; ict2: boolean; ict4: boolean };
 type ChartSetup = { state: LayerState; timeframe: TimeFrame; ictDropdown?: ToolbarDropdownHandle };
 const setups = new WeakMap<ChartWidget, ChartSetup>();
+let globalIctDropdown: ToolbarDropdownHandle | undefined;
+let grid: ChartWidgetGrid;
+let menuModeObserver: MutationObserver | undefined;
 
 function addIctLayers(chart: ChartWidget['chart'], initialTimeframe: TimeFrame): ChartSetup {
   const setup: ChartSetup = {
@@ -55,7 +59,9 @@ function addIctLayers(chart: ChartWidget['chart'], initialTimeframe: TimeFrame):
     allowedTimeframes?: readonly TimeFrame[],
   ): OverlayPlugin => ({
     descriptor: { id, name, layer: 'overlay' },
-    enabled: false,
+    // The wrapper stays registered so its per-screen state can decide whether
+    // to render. The menu toggles the state checked inside render().
+    enabled: true,
     render(ctx, context) {
       if (!enabled()) return;
       if (allowedTimeframes && !allowedTimeframes.includes(setup.timeframe)) return;
@@ -70,6 +76,22 @@ function addIctLayers(chart: ChartWidget['chart'], initialTimeframe: TimeFrame):
   chart.plugins.register({ kind: 'overlay', plugin: createClosedBarsOverlay('ict2-layer', 'ICT 2 — Previous-Day Break & Retest', () => setup.state.ict2, ict2Content, ['1h', '15m', '5m']) });
   chart.plugins.register({ kind: 'overlay', plugin: createClosedBarsOverlay('ict4-layer', 'ICT 4 — Candle Names & Zones', () => setup.state.ict4, ict4Content) });
   return setup;
+}
+
+function ictMenuItems(widget: ChartWidget): readonly {
+  label: string;
+  checked: boolean;
+  onSelect: () => void;
+}[] {
+  const setup = setups.get(widget);
+  if (!setup) return [];
+  const chart = widget.getChart();
+  return [
+    { label: 'ICT Base', checked: setup.state.base, onSelect: () => { setup.state.base = !setup.state.base; chart.requestRender(); } },
+    { label: 'ICT 1 — Neon Swings', checked: setup.state.ict1, onSelect: () => { setup.state.ict1 = !setup.state.ict1; chart.requestRender(); } },
+    { label: 'ICT 2 — Previous-Day Break & Retest', checked: setup.state.ict2, onSelect: () => { setup.state.ict2 = !setup.state.ict2; chart.requestRender(); } },
+    { label: 'ICT 4 — Candle Names & Zones', checked: setup.state.ict4, onSelect: () => { setup.state.ict4 = !setup.state.ict4; chart.requestRender(); } },
+  ];
 }
 
 function configureChart(widget: ChartWidget, index: number): void {
@@ -89,19 +111,36 @@ function configureChart(widget: ChartWidget, index: number): void {
     text: 'ICT',
     icon: 'layers',
     side: 'right',
-    items: () => [
-      { label: 'ICT Base', checked: setup.state.base, onSelect: () => { setup.state.base = !setup.state.base; chart.requestRender(); } },
-      { label: 'ICT 1 — Neon Swings', checked: setup.state.ict1, onSelect: () => { setup.state.ict1 = !setup.state.ict1; chart.requestRender(); } },
-      { label: 'ICT 2 — Previous-Day Break & Retest', checked: setup.state.ict2, onSelect: () => { setup.state.ict2 = !setup.state.ict2; chart.requestRender(); } },
-      { label: 'ICT 4 — Candle Names & Zones', checked: setup.state.ict4, onSelect: () => { setup.state.ict4 = !setup.state.ict4; chart.requestRender(); } },
-    ],
+    items: () => ictMenuItems(widget),
   }) ?? undefined;
+
+  if (index === 0) {
+    globalIctDropdown = widget.addToolbarDropdown({
+      id: 'ict-layers-global',
+      label: 'ICT overlays for active chart',
+      text: 'ICT',
+      icon: 'layers',
+      side: 'right',
+      items: () => ictMenuItems(grid.getActiveWidget()),
+    }) ?? undefined;
+    const layoutButton = chartContainer.querySelector('[data-role="layouts"]');
+    if (globalIctDropdown && layoutButton) layoutButton.before(globalIctDropdown.element);
+  }
 
   if (index === 0 && window.innerWidth >= WIDE_SCREEN_PX) widget.openPanel('watchlist');
 }
 
-const grid = new ChartWidgetGrid(container, {
-  layout: '1x3',
+function updateIctMenuMode(): void {
+  const multiScreen = grid.getWidgets().length > 1;
+  if (globalIctDropdown) globalIctDropdown.element.hidden = multiScreen;
+  for (const widget of grid.getWidgets()) {
+    const dropdown = setups.get(widget)?.ictDropdown;
+    if (dropdown) dropdown.element.hidden = !multiScreen;
+  }
+}
+
+grid = new ChartWidgetGrid(container, {
+  layout: '1x1',
   layoutChoices: ['1x1', '1x2', '2x1', '1x3', '3x1', '2x2', '1+2', '1/2'],
   adapter: () => new CoinbaseAdapter(),
   widget: {
@@ -125,7 +164,16 @@ const grid = new ChartWidgetGrid(container, {
   onChartAdd: configureChart,
 });
 
+const gridCells = chartContainer.querySelector('.tcw-grid-cells');
+if (gridCells) {
+  menuModeObserver = new MutationObserver(updateIctMenuMode);
+  menuModeObserver.observe(gridCells, { childList: true });
+}
+updateIctMenuMode();
+
 import.meta.hot?.dispose(() => {
+  menuModeObserver?.disconnect();
+  globalIctDropdown?.remove();
   for (const widget of grid.getWidgets()) setups.get(widget)?.ictDropdown?.remove();
   grid.destroy();
 });
