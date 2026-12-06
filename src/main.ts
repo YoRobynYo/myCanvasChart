@@ -1,4 +1,5 @@
 import './style.css';
+import { mountAiSetupPanel, type AiSetupPanelHandle } from './ai-setup-rebuild/panel.ts';
 import { createIctBaseOverlay } from './ict-base/overlay.ts';
 import { createIct4Overlay } from './ict-models/ict-4/overlay-2.ts';
 import { createIct1Overlay } from './ict-models/ict-1/overlay.ts';
@@ -40,6 +41,7 @@ const setups = new WeakMap<ChartWidget, ChartSetup>();
 let globalIctDropdown: ToolbarDropdownHandle | undefined;
 let grid: ChartWidgetGrid;
 let menuModeObserver: MutationObserver | undefined;
+let assistantPanel: AiSetupPanelHandle | undefined;
 
 function addIctLayers(chart: ChartWidget['chart'], initialTimeframe: TimeFrame): ChartSetup {
   const setup: ChartSetup = {
@@ -167,9 +169,65 @@ grid = new ChartWidgetGrid(container, {
 // Place the existing multi-screen picker immediately after the persistent
 // Replay-sync control, not after a chart-specific Bar Replay button.
 const multiScreenButton = chartContainer.querySelector<HTMLButtonElement>('.tcw-grid-layout-btn');
+const gridBar = chartContainer.querySelector<HTMLElement>('.tcw-grid-bar');
 const replaySyncButton = [...chartContainer.querySelectorAll<HTMLButtonElement>('.tcw-grid-bar .tcw-grid-sync')]
   .find((button) => button.textContent?.trim() === 'Replay');
 if (multiScreenButton && replaySyncButton) replaySyncButton.after(multiScreenButton);
+
+assistantPanel = mountAiSetupPanel(() => {
+  const activeWidget = grid.getActiveWidget();
+  const setup = setups.get(activeWidget);
+  return {
+    chartIndex: Math.max(1, grid.getWidgets().indexOf(activeWidget) + 1),
+    provider: 'Coinbase',
+    symbol: activeWidget.getSymbol(),
+    timeframe: activeWidget.getTimeframe(),
+    activeModels: setup?.state ?? { base: false, ict1: false, ict2: false, ict4: false },
+  };
+});
+
+if (gridBar && !gridBar.querySelector('.ai-setup-toggle')) {
+  const aiButton = document.createElement('button');
+  aiButton.type = 'button';
+  aiButton.className = 'ai-setup-toggle';
+  aiButton.textContent = 'AI';
+  aiButton.setAttribute('aria-label', 'Open Velanta AI assistant');
+  aiButton.setAttribute('aria-expanded', 'false');
+  aiButton.addEventListener('click', () => {
+    const opening = assistantPanel ? assistantPanel.element.hasAttribute('hidden') : true;
+    assistantPanel?.setOpen(opening);
+    aiButton.setAttribute('aria-expanded', String(opening));
+  });
+  if (multiScreenButton?.parentElement === gridBar) multiScreenButton.after(aiButton);
+  else if (replaySyncButton?.parentElement === gridBar) replaySyncButton.after(aiButton);
+  else gridBar.append(aiButton);
+}
+
+let assistantWorkspaceObserver: MutationObserver | undefined;
+function placeAssistantPanelInWorkspace(): boolean {
+  const gridRoot = chartContainer.querySelector<HTMLElement>('.tcw-root.tcw-grid');
+  const liveGridBar = gridRoot?.querySelector<HTMLElement>(':scope > .tcw-grid-bar');
+  const cells = gridRoot?.querySelector<HTMLElement>(':scope > .tcw-grid-cells');
+  const panel = assistantPanel?.element;
+  if (!gridRoot || !liveGridBar || !cells || !panel) return false;
+
+  let workspace = gridRoot.querySelector<HTMLElement>(':scope > .ai-setup-workspace');
+  if (!workspace) {
+    workspace = document.createElement('div');
+    workspace.className = 'ai-setup-workspace';
+    liveGridBar.after(workspace);
+  }
+  if (panel.parentElement !== workspace) workspace.prepend(panel);
+  if (cells.parentElement !== workspace) workspace.append(cells);
+  return true;
+}
+
+if (!placeAssistantPanelInWorkspace()) {
+  assistantWorkspaceObserver = new MutationObserver(() => {
+    if (placeAssistantPanelInWorkspace()) assistantWorkspaceObserver?.disconnect();
+  });
+  assistantWorkspaceObserver.observe(document.body, { childList: true, subtree: true });
+}
 
 const gridCells = chartContainer.querySelector('.tcw-grid-cells');
 if (gridCells) {
@@ -179,6 +237,8 @@ if (gridCells) {
 updateIctMenuMode();
 
 import.meta.hot?.dispose(() => {
+  assistantWorkspaceObserver?.disconnect();
+  assistantPanel?.destroy();
   menuModeObserver?.disconnect();
   globalIctDropdown?.remove();
   for (const widget of grid.getWidgets()) setups.get(widget)?.ictDropdown?.remove();
