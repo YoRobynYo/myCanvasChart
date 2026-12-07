@@ -1,0 +1,17 @@
+diff --git a/src/main.ts b/src/main.ts
+index e593160..ce23d67 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -164,6 +164,12 @@ grid = new ChartWidgetGrid(container, {
+   onChartAdd: configureChart,
+ });
+ 
++// Keep the native multi-screen picker accessible when the left-side assistant
++// panel is open by placing it immediately after the Replay control.
++const layoutPickerButton = chartContainer.querySelector<HTMLElement>('.tcw-grid-layout-btn');
++const replayButton = chartContainer.querySelector<HTMLElement>('[data-role="replay"]');
++if (layoutPickerButton && replayButton) replayButton.after(layoutPickerButton);
++
+ const gridCells = chartContainer.querySelector('.tcw-grid-cells');
+ if (gridCells) {
+   menuModeObserver = new MutationObserver(updateIctMenuMode);

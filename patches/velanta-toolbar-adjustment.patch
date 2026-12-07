@@ -1,0 +1,20 @@
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -213,7 +213,7 @@
+   const aiButton = document.createElement('button');
+   aiButton.type = 'button';
+   aiButton.className = 'ai-setup-toggle';
+-  aiButton.textContent = 'AI';
++  aiButton.textContent = 'Velanta';
+   aiButton.setAttribute('aria-label', 'Open Velanta AI assistant');
+   aiButton.setAttribute('aria-expanded', 'false');
+   aiButton.addEventListener('click', () => {
+@@ -221,7 +221,7 @@
+     assistantPanel?.setOpen(opening);
+     aiButton.setAttribute('aria-expanded', String(opening));
+   });
+-  if (multiScreenButton?.parentElement === gridBar) multiScreenButton.after(aiButton);
++  if (multiScreenButton?.parentElement) multiScreenButton.after(aiButton);
+   else if (replaySyncButton?.parentElement === gridBar) replaySyncButton.after(aiButton);
+   else gridBar.append(aiButton);
+ }

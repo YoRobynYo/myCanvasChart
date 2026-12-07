@@ -1,0 +1,277 @@
+--- a/src/main.ts	2026-12-06 02:04:48.004697966 +0000
++++ b/src/main.ts	2026-12-06 03:52:21.675664308 +0000
+@@ -4,6 +4,7 @@
+ import { createIct1Overlay } from './ict-models/ict-1/overlay.ts';
+ import { createIct2Overlay } from './ict-models/ict-2/overlay.ts';
+ import { excludeFormingLastBar } from './chart/closed-bars.ts';
++import { mountIct5Panel } from './ict-5/panel.ts';
+ import {
+   CoinbaseAdapter,
+   timeframeToMs,
+@@ -38,8 +39,10 @@
+ type ChartSetup = { state: LayerState; timeframe: TimeFrame; ictDropdown?: ToolbarDropdownHandle };
+ const setups = new WeakMap<ChartWidget, ChartSetup>();
+ let globalIctDropdown: ToolbarDropdownHandle | undefined;
++let velantaDropdown: ToolbarDropdownHandle | undefined;
+ let grid: ChartWidgetGrid;
+ let menuModeObserver: MutationObserver | undefined;
++let ict5Panel: ReturnType<typeof mountIct5Panel> | undefined;
+ 
+ function addIctLayers(chart: ChartWidget['chart'], initialTimeframe: TimeFrame): ChartSetup {
+   const setup: ChartSetup = {
+@@ -102,7 +105,9 @@
+   chart.on('timeframeChange', (event: { payload: { timeframe: string } }) => {
+     setup.timeframe = event.payload.timeframe as TimeFrame;
+     chart.requestRender();
++    ict5Panel?.refresh();
+   });
++  chart.on('symbolChange', () => ict5Panel?.refresh());
+   // Start with a clean chart. Indicators can be added from the chart's Indicators menu.
+ 
+   setup.ictDropdown = widget.addToolbarDropdown({
+@@ -125,6 +130,22 @@
+     }) ?? undefined;
+     const layoutButton = chartContainer.querySelector('[data-role="layouts"]');
+     if (globalIctDropdown && layoutButton) layoutButton.before(globalIctDropdown.element);
++    velantaDropdown = widget.addToolbarDropdown({
++      id: 'velanta-ai',
++      label: 'Velanta AI assistant',
++      text: 'Velanta',
++      icon: 'sparkles',
++      side: 'left',
++      items: () => [{
++        label: 'AI',
++        checked: document.querySelector<HTMLElement>('.ict5-panel')?.hidden === false,
++        onSelect: () => {
++          const panel = document.querySelector<HTMLElement>('.ict5-panel');
++          ict5Panel?.setOpen(panel?.hidden !== false);
++        },
++      }],
++    }) ?? undefined;
++    if (velantaDropdown && layoutButton) layoutButton.after(velantaDropdown.element);
+   }
+ 
+   if (index === 0 && window.innerWidth >= WIDE_SCREEN_PX) widget.openPanel('watchlist');
+@@ -161,9 +182,23 @@
+   // Keep every chart independent while the multi-screen workflow is being built.
+   // Linking can be added later as an explicit opt-in feature.
+   sync: { symbol: false, interval: false, crosshair: false, time: false, drawings: false, replay: false },
++  onActiveChange: () => ict5Panel?.refresh(),
+   onChartAdd: configureChart,
+ });
+ 
++ict5Panel = mountIct5Panel(document.body, () => {
++  const activeWidget = grid.getActiveWidget();
++  const setup = setups.get(activeWidget);
++  if (!setup) throw new Error('ICT-5 could not find the selected chart state');
++  return {
++    chartIndex: grid.getActiveIndex(),
++    provider: 'Coinbase',
++    symbol: activeWidget.getSymbol(),
++    timeframe: activeWidget.getTimeframe(),
++    activeModels: { ...setup.state },
++  };
++});
++
+ const gridCells = chartContainer.querySelector('.tcw-grid-cells');
+ if (gridCells) {
+   menuModeObserver = new MutationObserver(updateIctMenuMode);
+@@ -174,6 +209,8 @@
+ import.meta.hot?.dispose(() => {
+   menuModeObserver?.disconnect();
+   globalIctDropdown?.remove();
++  velantaDropdown?.remove();
+   for (const widget of grid.getWidgets()) setups.get(widget)?.ictDropdown?.remove();
++  ict5Panel?.destroy();
+   grid.destroy();
+ });
+--- a/src/style.css	2026-12-06 02:04:48.005944144 +0000
++++ b/src/style.css	2026-12-06 03:52:27.144125001 +0000
+@@ -93,3 +93,57 @@
+   color: #fca5a5;
+   font-size: 11px;
+ }
++
++
++.ict5-panel {
++  position: fixed;
++  z-index: 11000;
++  inset: 0 auto 0 0;
++  display: flex;
++  flex-direction: column;
++  width: min(320px, 30vw);
++  min-width: 260px;
++  color: #e5e7eb;
++  color-scheme: dark;
++  background: #10151e;
++  border-right: 1px solid #303846;
++  box-shadow: 10px 0 30px rgba(0, 0, 0, 0.24);
++  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
++  transition: width 160ms ease, min-width 160ms ease;
++}
++
++.ict5-panel--collapsed { width: 44px; min-width: 44px; }
++.ict5-panel--collapsed > :not(.ict5-panel__header) { display: none; }
++.ict5-panel__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 12px; border-bottom: 1px solid #29313d; }
++.ict5-panel__eyebrow { margin: 0 0 2px; color: #5eead4; font-size: 10px; font-weight: 700; letter-spacing: 0.12em; }
++.ict5-panel h2 { margin: 0; color: #f8fafc; font-size: 15px; font-weight: 650; }
++.ict5-panel__collapse { width: 26px; height: 26px; padding: 0; color: #cbd5e1; background: #171e29; border: 1px solid #384252; border-radius: 6px; font-size: 20px; line-height: 20px; cursor: pointer; }
++.ict5-panel__context { display: grid; gap: 3px; padding: 12px; color: #cbd5e1; background: #0d121a; border-bottom: 1px solid #29313d; }
++.ict5-panel__context strong { color: #f8fafc; font-size: 13px; }
++.ict5-panel__context-label { color: #94a3b8; font-size: 11px; }
++.ict5-panel__messages { display: grid; align-content: start; gap: 9px; flex: 1; overflow: auto; padding: 12px; }
++.ict5-message { padding: 9px 10px; border-radius: 8px; white-space: pre-wrap; }
++.ict5-message--assistant { color: #dbeafe; background: #172235; border: 1px solid #263b58; }
++.ict5-message--user { color: #ecfeff; background: #12333a; border: 1px solid #1d5961; }
++.ict5-panel__form { display: flex; gap: 7px; padding: 10px 12px; border-top: 1px solid #29313d; }
++.ict5-panel__input { min-width: 0; flex: 1; padding: 8px 9px; color: #e5e7eb; background: #171e29; border: 1px solid #384252; border-radius: 6px; font: inherit; }
++.ict5-panel__form button { padding: 8px 10px; color: #071014; background: #5eead4; border: 0; border-radius: 6px; font: 650 12px system-ui, sans-serif; cursor: pointer; }
++.ict5-panel__note { margin: 0; padding: 0 12px 12px; color: #7f8da1; font-size: 10px; }
++
++@media (max-width: 760px) {
++  .ict5-panel { width: min(290px, 82vw); min-width: 0; }
++}
++
++
++body.ict5-open #chart {
++  width: calc(100% - min(320px, 30vw));
++  margin-left: min(320px, 30vw);
++  transition: width 160ms ease, margin-left 160ms ease;
++}
++
++@media (max-width: 760px) {
++  body.ict5-open #chart {
++    width: calc(100% - min(290px, 82vw));
++    margin-left: min(290px, 82vw);
++  }
++}
+--- /dev/null	2026-12-02 13:43:35.855322994 +0000
++++ b/src/ict-5/panel.ts	2026-12-06 03:52:13.191853756 +0000
+@@ -0,0 +1,127 @@
++export type Ict5ChartContext = {
++  chartIndex: number;
++  provider: string;
++  symbol: string;
++  timeframe: string;
++  activeModels: {
++    base: boolean;
++    ict1: boolean;
++    ict2: boolean;
++    ict4: boolean;
++  };
++};
++
++type PanelHandle = {
++  refresh: () => void;
++  setOpen: (open: boolean) => void;
++  destroy: () => void;
++};
++
++function modelSummary(context: Ict5ChartContext): string {
++  const active = [
++    context.activeModels.base && 'ICT Base',
++    context.activeModels.ict1 && 'ICT-1',
++    context.activeModels.ict2 && 'ICT-2',
++    context.activeModels.ict4 && 'ICT-4',
++  ].filter(Boolean) as string[];
++  return active.length > 0 ? active.join(', ') : 'No ICT models enabled';
++}
++
++function answerFor(message: string, context: Ict5ChartContext): string {
++  const question = message.trim().toLowerCase();
++  if (question.includes('active') || question.includes('enabled') || question.includes('model')) {
++    return `This chart has ${modelSummary(context)} enabled. ICT-5 is reading the selected chart only.`;
++  }
++  if (question.includes('what chart') || question.includes('where') || question.includes('symbol') || question.includes('timeframe')) {
++    return `You are viewing ${context.provider} ${context.symbol} on ${context.timeframe}. This is chart ${context.chartIndex + 1}.`;
++  }
++  return `ICT-5 is connected to ${context.provider} ${context.symbol} on ${context.timeframe}. The read-only preview can identify the selected chart and its enabled ICT models. AI analysis and chart actions will be connected in a later step.`;
++}
++
++export function mountIct5Panel(
++  host: HTMLElement,
++  getContext: () => Ict5ChartContext,
++): PanelHandle {
++  const panel = document.createElement('aside');
++  panel.className = 'ict5-panel';
++  panel.hidden = true;
++  panel.innerHTML = `
++    <div class="ict5-panel__header">
++      <div>
++        <p class="ict5-panel__eyebrow">ICT-5</p>
++        <h2>AI Chart Assistant</h2>
++      </div>
++      <button class="ict5-panel__collapse" type="button" aria-label="Collapse ICT-5 assistant" title="Collapse assistant">‹</button>
++    </div>
++    <div class="ict5-panel__context" aria-live="polite"></div>
++    <div class="ict5-panel__messages" aria-live="polite">
++      <div class="ict5-message ict5-message--assistant">Select a chart, then ask ICT-5 about the active ICT models. This first preview is read-only.</div>
++    </div>
++    <form class="ict5-panel__form">
++      <input class="ict5-panel__input" type="text" autocomplete="off" placeholder="Ask about this chart…" aria-label="Ask ICT-5 about this chart" />
++      <button type="submit">Ask</button>
++    </form>
++    <p class="ict5-panel__note">AI actions will require confirmation before changing the chart.</p>
++  `;
++  host.append(panel);
++
++  const contextElement = panel.querySelector<HTMLElement>('.ict5-panel__context');
++  const messagesElement = panel.querySelector<HTMLElement>('.ict5-panel__messages');
++  const form = panel.querySelector<HTMLFormElement>('.ict5-panel__form');
++  const input = panel.querySelector<HTMLInputElement>('.ict5-panel__input');
++  const collapse = panel.querySelector<HTMLButtonElement>('.ict5-panel__collapse');
++  if (!contextElement || !messagesElement || !form || !input || !collapse) throw new Error('ICT-5 panel markup is incomplete');
++
++  const refresh = (): void => {
++    const context = getContext();
++    contextElement.innerHTML = `
++      <span class="ict5-panel__context-label">Selected chart ${context.chartIndex + 1}</span>
++      <strong>${context.provider} · ${context.symbol}</strong>
++      <span>${context.timeframe} · ${modelSummary(context)}</span>
++    `;
++  };
++
++  const onSubmit = (event: SubmitEvent): void => {
++    event.preventDefault();
++    const message = input.value.trim();
++    if (!message) return;
++    const context = getContext();
++    const userMessage = document.createElement('div');
++    userMessage.className = 'ict5-message ict5-message--user';
++    userMessage.textContent = message;
++    messagesElement.append(userMessage);
++    const assistantMessage = document.createElement('div');
++    assistantMessage.className = 'ict5-message ict5-message--assistant';
++    assistantMessage.textContent = answerFor(message, context);
++    messagesElement.append(assistantMessage);
++    messagesElement.scrollTop = messagesElement.scrollHeight;
++    input.value = '';
++  };
++
++  const onCollapse = (): void => {
++    const collapsed = panel.classList.toggle('ict5-panel--collapsed');
++    collapse.textContent = collapsed ? '›' : '‹';
++    collapse.setAttribute('aria-label', collapsed ? 'Expand ICT-5 assistant' : 'Collapse ICT-5 assistant');
++  };
++
++  const setOpen = (open: boolean): void => {
++    panel.hidden = !open;
++    document.body.classList.toggle('ict5-open', open);
++    if (open) refresh();
++  };
++
++  form.addEventListener('submit', onSubmit);
++  collapse.addEventListener('click', onCollapse);
++  refresh();
++
++  return {
++    refresh,
++    setOpen,
++    destroy: () => {
++      form.removeEventListener('submit', onSubmit);
++      collapse.removeEventListener('click', onCollapse);
++      document.body.classList.remove('ict5-open');
++      panel.remove();
++    },
++  };
++}
