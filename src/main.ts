@@ -1,5 +1,5 @@
 import './style.css';
-import { mountAiSetupPanel, type AiSetupPanelHandle } from './ai-setup-rebuild/panel.ts';
+import { mountAiSetupPanel, type AiSetupContext, type AiSetupPanelHandle } from './ai-setup-rebuild/panel.ts';
 import { createIctBaseOverlay } from './ict-base/overlay.ts';
 import { createIct4Overlay } from './ict-models/ict-4/overlay-2.ts';
 import { createIct1Overlay } from './ict-models/ict-1/overlay.ts';
@@ -42,6 +42,17 @@ let globalIctDropdown: ToolbarDropdownHandle | undefined;
 let grid: ChartWidgetGrid;
 let menuModeObserver: MutationObserver | undefined;
 let assistantPanel: AiSetupPanelHandle | undefined;
+let assistantRefreshTimer: number | undefined;
+
+function scheduleAssistantRefresh(): void {
+  if (assistantRefreshTimer !== undefined) window.clearTimeout(assistantRefreshTimer);
+  assistantPanel?.setUpdating(true);
+  assistantRefreshTimer = window.setTimeout(() => {
+    assistantRefreshTimer = undefined;
+    assistantPanel?.refresh();
+    assistantPanel?.setUpdating(false);
+  }, 1500);
+}
 
 function addIctLayers(chart: ChartWidget['chart'], initialTimeframe: TimeFrame): ChartSetup {
   const setup: ChartSetup = {
@@ -104,7 +115,9 @@ function configureChart(widget: ChartWidget, index: number): void {
   chart.on('timeframeChange', (event: { payload: { timeframe: string } }) => {
     setup.timeframe = event.payload.timeframe as TimeFrame;
     chart.requestRender();
+    scheduleAssistantRefresh();
   });
+  chart.on('symbolChange', () => scheduleAssistantRefresh());
   // Start with a clean chart. Indicators can be added from the chart's Indicators menu.
 
   setup.ictDropdown = widget.addToolbarDropdown({
@@ -163,7 +176,11 @@ grid = new ChartWidgetGrid(container, {
   // Keep every chart independent while the multi-screen workflow is being built.
   // Linking can be added later as an explicit opt-in feature.
   sync: { symbol: false, interval: false, crosshair: false, time: false, drawings: false, replay: false },
-  onChartAdd: configureChart,
+  onActiveChange: () => scheduleAssistantRefresh(),
+  onChartAdd: (widget, index) => {
+    configureChart(widget, index);
+    scheduleAssistantRefresh();
+  },
 });
 
 // Place the existing multi-screen picker immediately after the persistent
@@ -176,21 +193,27 @@ if (multiScreenButton && replaySyncButton) replaySyncButton.after(multiScreenBut
 
 assistantPanel = mountAiSetupPanel(() => {
   const activeWidget = grid.getActiveWidget();
-  const setup = setups.get(activeWidget);
+  const widgets = grid.getWidgets();
   return {
-    chartIndex: Math.max(1, grid.getWidgets().indexOf(activeWidget) + 1),
-    provider: 'Coinbase',
-    symbol: activeWidget.getSymbol(),
-    timeframe: activeWidget.getTimeframe(),
-    activeModels: setup?.state ?? { base: false, ict1: false, ict2: false, ict4: false },
-  };
+    activeChartIndex: Math.max(1, widgets.indexOf(activeWidget) + 1),
+    charts: widgets.map((widget, index): AiSetupContext['charts'][number] => {
+      const setup = setups.get(widget);
+      return {
+        chartIndex: index + 1,
+        provider: 'Coinbase',
+        symbol: widget.getSymbol(),
+        timeframe: widget.getTimeframe(),
+        activeModels: setup?.state ?? { base: false, ict1: false, ict2: false, ict4: false },
+      };
+    }),
+  } satisfies AiSetupContext;
 });
 
 if (gridBar && !gridBar.querySelector('.ai-setup-toggle')) {
   const aiButton = document.createElement('button');
   aiButton.type = 'button';
   aiButton.className = 'ai-setup-toggle';
-  aiButton.textContent = 'AI';
+  aiButton.textContent = 'Velanta';
   aiButton.setAttribute('aria-label', 'Open Velanta AI assistant');
   aiButton.setAttribute('aria-expanded', 'false');
   aiButton.addEventListener('click', () => {
@@ -198,7 +221,7 @@ if (gridBar && !gridBar.querySelector('.ai-setup-toggle')) {
     assistantPanel?.setOpen(opening);
     aiButton.setAttribute('aria-expanded', String(opening));
   });
-  if (multiScreenButton?.parentElement === gridBar) multiScreenButton.after(aiButton);
+  if (multiScreenButton?.parentElement) multiScreenButton.after(aiButton);
   else if (replaySyncButton?.parentElement === gridBar) replaySyncButton.after(aiButton);
   else gridBar.append(aiButton);
 }
@@ -237,6 +260,7 @@ if (gridCells) {
 updateIctMenuMode();
 
 import.meta.hot?.dispose(() => {
+  if (assistantRefreshTimer !== undefined) window.clearTimeout(assistantRefreshTimer);
   assistantWorkspaceObserver?.disconnect();
   assistantPanel?.destroy();
   menuModeObserver?.disconnect();
