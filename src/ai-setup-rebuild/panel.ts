@@ -104,7 +104,7 @@ export function mountAiSetupPanel(
     </form>
     <section class="ai-setup-panel__capture" aria-label="Local chart screenshot preview">
       <button class="ai-setup-panel__capture-button" type="button">Capture active chart</button>
-      <p class="ai-setup-panel__capture-status" role="status" aria-live="polite">Local preview only. The image is not sent to LuxAlgo or any AI.</p>
+      <p class="ai-setup-panel__capture-status" role="status" aria-live="polite">Local preview only. Capture does not send the image; you can choose to download it for manual attachment in LuxAlgo Quant.</p>
     </section>
     <div class="ai-setup-panel__messages" aria-live="polite">
       <p class="ai-setup-message ai-setup-message--assistant">This first LuxAlgo connection looks up public Library references. It does not call Quant or analyze TradeCanvas candle data.</p>
@@ -260,7 +260,7 @@ export function mountAiSetupPanel(
     captureObjectUrl = undefined;
     captureCard?.remove();
     captureCard = undefined;
-    captureStatus.textContent = 'Local preview only. The image is not sent to LuxAlgo or any AI.';
+    captureStatus.textContent = 'Local preview only. Capture does not send the image; you can choose to download it for manual attachment in LuxAlgo Quant.';
   };
 
   const onCapture = async () => {
@@ -282,17 +282,23 @@ export function mountAiSetupPanel(
       image.src = captureObjectUrl;
       image.alt = `Local preview of chart ${captured.chart.chartIndex}, ${captured.chart.symbol}, ${captured.chart.timeframe}`;
       const note = document.createElement('small');
-      note.textContent = 'This chart-only image remains in this browser. It has not been sent anywhere.';
+      note.textContent = 'This chart-only image is still local. Download it, then attach it manually in LuxAlgo Quant if you want Quant to see it.';
+      const downloadLink = document.createElement('a');
+      downloadLink.className = 'ai-setup-capture-preview__download';
+      downloadLink.href = captureObjectUrl;
+      downloadLink.download = `tradecanvas-chart-${captured.chart.chartIndex}-${captured.chart.symbol}-${captured.chart.timeframe}.png`
+        .replace(/[^a-z0-9.-]/gi, '-');
+      downloadLink.textContent = 'Download image to attach to Quant';
       const clearButton = document.createElement('button');
       clearButton.type = 'button';
       clearButton.className = 'ai-setup-capture-preview__clear';
       clearButton.textContent = 'Clear preview';
       clearButton.addEventListener('click', clearCapturePreview, { once: true });
-      card.append(heading, image, note, clearButton);
+      card.append(heading, image, note, downloadLink, clearButton);
       captureCard = card;
       messages.append(card);
       messages.scrollTop = messages.scrollHeight;
-      captureStatus.textContent = 'Chart-only preview captured locally; nothing was sent.';
+      captureStatus.textContent = 'Chart-only preview captured locally. Download and attach it in Quant only if you choose; nothing was uploaded.';
     } catch (error) {
       captureStatus.textContent = error instanceof Error
         ? `Could not capture the chart preview: ${error.message}`

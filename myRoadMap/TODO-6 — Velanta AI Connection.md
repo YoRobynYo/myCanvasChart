@@ -16,7 +16,7 @@ The official public LuxAlgo MCP endpoint at `https://mcp.luxalgo.com/mcp` was te
 
 This is a tool bridge, not evidence of a general-purpose Quant chat or model endpoint. The available chart-control tools target Vela rather than TradeCanvas. No Quant, Vela chart-control, account, or trading tool was invoked. No user account or account usage was used. This prototype must not be described as LuxAlgo Quant or as chart-aware AI.
 
-The public reference connection sends the typed question, plus a fixed generic lookup-purpose string, from the local development server to LuxAlgo. It does not send TradeCanvas chart metadata, ICT state, screenshots, candles, or OHLC data. No authentication credentials have been added. Provider data-retention terms, account-specific usage limits, and general-purpose Quant availability remain unverified; do not make claims about them.
+The public reference connection sends the typed question, plus a fixed generic lookup-purpose string, from the local development server to LuxAlgo. It does not send TradeCanvas chart metadata, ICT state, screenshots, candles, or OHLC data. No authentication credentials have been added. Official LuxAlgo Quant documentation does confirm screenshot upload/paste and chart screenshot attachment inside Vela ([Quant screenshot instructions](https://docs.luxalgo.com/platform/quant/indicators), [Quant introduction](https://docs.luxalgo.com/platform/quant/introduction)). This supports a user-controlled manual file handoff, not a direct external TradeCanvas-to-Quant API. The public MCP bridge remains Library-only; do not describe it as Quant or claim automatic screenshot integration.
 
 ## Current implementation
 
@@ -26,7 +26,7 @@ The local Vite middleware uses `@modelcontextprotocol/sdk` and only calls the pu
 
 The existing multiscreen context is still displayed locally in Velanta. It is refreshed after the existing 1.5-second grace period, and a submitted question waits in the existing queue while that refresh is pending. This context is informational only and is not added to the LuxAlgo reference request.
 
-Velanta also has a **Capture active chart** control that uses TradeCanvas's native `screenshotBlob()` method to show the selected chart's canvas output in a local browser preview. The preview is an in-memory browser object URL; the capture action makes no request, uploads no image, and sends nothing to LuxAlgo or an AI. This is a capture/preview experiment only, not chart analysis.
+Velanta has a **Capture active chart** control that uses TradeCanvas's native `screenshotBlob()` method to show the selected chart's canvas output in a local browser preview. It now also offers **Download image to attach to Quant**, saving the chart-only PNG locally. Neither capture nor download sends a request. If the user chooses to attach the file in LuxAlgo Quant, the image is then sent to LuxAlgo by that separate user action. No direct app-to-Quant connection is implemented, and no image is sent automatically.
 
 Detailed local setup and verification commands are in [the LuxAlgo local development guide](../docs/velanta-luxalgo-local-dev.md).
 
@@ -48,7 +48,7 @@ Detailed local setup and verification commands are in [the LuxAlgo local develop
 1. Verify chart capture and clear-preview behavior visually in the Mac worktree and test Firefox and Brave. No cross-browser test has yet been performed.
 2. Manually submit a new question during the 1.5-second refresh window to verify the queued-lookup behavior end to end. The queue is still present in the code, but that exact timing case was not separately exercised in the browser.
 3. Keep the PDF book as a later reference source. Add it only after the initial reference lookup works and its source, retrieval, and citation behavior can be tested.
-4. If Robyn later wants actual conversational analysis of TradeCanvas charts, investigate a separate supported vision-AI path. Do not treat the local screenshot preview or public Library lookup as chart analysis.
+4. Manually test downloading a chart-only PNG in Firefox and Brave, then attach it to LuxAlgo Quant in Vela and verify that Quant can interpret the exported image. This manual route uses LuxAlgo Quant, not a different AI provider. Do not treat the public Library lookup as chart analysis or claim a direct TradeCanvas-to-Quant API.
 5. Keep the tested multiscreen branch and Mac worktree untouched until the experimental branch has been reviewed and approved for transfer.
 
 ## Completion criteria for this reference prototype
