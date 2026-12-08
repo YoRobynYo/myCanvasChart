@@ -2,7 +2,8 @@
 
 **Updated:** 2026-12-08  
 **Working branch:** `feature/velanta-ai-connection`  
-**Latest pushed commit:** `502bd25` — Add manual clipboard handoff for chart screenshots
+**Latest implementation commit before this handover update:** `502bd25` — Add manual clipboard handoff for chart screenshots
+**Previous handover commit:** `3a2d738` — Document Velanta AI progress and remaining work
 
 This file is the one-page handover for the AI-connection work so far. The detailed implementation and feasibility notes remain in [TODO-6 — Velanta AI Connection](TODO-6%20%E2%80%94%20Velanta%20AI%20Connection.md) and the [local development guide](../docs/velanta-luxalgo-local-dev.md).
 
@@ -31,9 +32,10 @@ This file is the one-page handover for the AI-connection work so far. The detail
 
 ### 4. Validation and Mac status
 
-- Latest cloud-branch checks passed: `npm test` (4/4), `npm run typecheck`, `npm run build`, and `git diff --check`.
+- Fresh sandbox verification on 2026-12-08 at the current branch revision passed: `npm ci` (0 vulnerabilities), `npm test` (4/4), `npm run typecheck`, `npm run build`, and `git diff --check`. This is automated sandbox validation, not Mac validation.
 - The user previously ran tests, typecheck, and build successfully in the separate Mac AI worktree before the clipboard-copy addition. The latest clipboard implementation has **not** been copied to or tested in that Mac worktree.
-- The current AI-branch changes were pushed only to `feature/velanta-ai-connection`. The pre-existing modified `vite.config.ts` and two untracked patch files were not staged or included.
+- The Mac worktree is not available in this sandbox, so no Mac files, browser settings, or clipboard were inspected or changed. The Mac Firefox/Brave and manual Quant-paste checks below remain outstanding.
+- The current AI-branch changes are confined to `feature/velanta-ai-connection`; the protected `feature/ict-multi-screen` branch remains untouched.
 
 ## What remains to complete
 
@@ -44,7 +46,7 @@ This file is the one-page handover for the AI-connection work so far. The detail
 5. **Exercise the queued-question timing case.** Submit a Library question while the 1.5-second context refresh is showing. Confirm it waits and then returns a result, and confirm no chart context is sent with the query.
 6. **Add the candle PDF later, not now.** After the screenshot handoff and reference lookup are stable, make the PDF available in the project, then plan and test retrieval, source attribution, and answers grounded in the book. Do not add it to this initial connection before those tests.
 7. **Keep direct Quant integration on hold** unless LuxAlgo publishes an official documented tool or endpoint that accepts an external chart image into Quant. Do not use the alert webhook as an inbound image/chat service or claim Vela's `chart_peek` reads TradeCanvas.
-8. **Only after review and successful Mac checks**, decide whether to transfer the finished AI branch to the main Mac project or merge any changes. Keep `feature/ict-multi-screen` as the protected tested baseline until Robyn approves that next step.
+8. **Keep this AI work on its separate branch.** Do not merge it into `feature/ict-multi-screen` or other branches; the separation is intentional. Any later use of this branch in a Mac working copy is independent of merging and should happen only after the Mac checks above.
 
 ## Current user-facing reality
 
