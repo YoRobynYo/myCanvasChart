@@ -33,8 +33,10 @@ This file is the one-page handover for the AI-connection work so far. The detail
 ### 4. Validation and Mac status
 
 - Fresh automated verification on 2026-12-08 passed: `npm test` (6/6, including two AI lookup queue regression tests), `npm run typecheck`, `npm run build`, and `git diff --check`. `npm ci` also completed with 0 reported vulnerabilities.
-- The AI lookup queue is now covered by unit tests: a lookup submitted while refresh is paused waits, queued requests are released in order after refresh, and a second request waits for the first request to finish. These test the queue helper; the full UI timing case remains to be checked below.
-- The Mac test run recorded in the earlier handover predates the clipboard-copy addition. Update this status when the latest AI-branch files and Mac verification results are recorded.
+- The AI lookup queue is covered by unit tests: lookups submitted during refresh wait, are released in order, and run serially. The live UI timing case is also verified by the sandbox-browser test below.
+- A live sandbox-browser UI smoke test changed the chart from 1h to 15m, submitted a generic Fair Value Gap question during the actual “Updating chart context…” interval, and confirmed there was no reference request before refresh completed. Afterward, the request body contained only `{"question":"What is a Fair Value Gap?"}`; the Library response rendered and the refresh indicator cleared.
+- The same smoke test captured the active BTC-USD chart as a local `blob:` preview with a PNG download link. Capture added no LuxAlgo reference request. A real browser click copied the image successfully; Download remained available. This validates the sandbox browser, not Firefox/Brave behavior on the Mac.
+- The Mac test run recorded in the earlier handover predates the clipboard-copy addition. Refresh this record against the current AI-branch files before treating Mac-specific checks as complete.
 - The current branch remains `feature/velanta-ai-connection`; Firefox/Brave clipboard behavior and manual Quant paste are not established by these automated tests and should be verified in the Mac workflow below.
 
 ## What remains to complete
@@ -43,10 +45,9 @@ This file is the one-page handover for the AI-connection work so far. The detail
 2. **Repeat the same check in Brave.** Clipboard permissions and image-paste behavior can differ by browser/version. If Copy fails in either browser, keep using Download and record the exact browser message/version before changing code.
 3. **Run the project checks in the updated Mac AI worktree** after bringing over the latest AI-branch files: `npm test`, `npm run typecheck`, and `npm run build`. Keep this work in the AI-connection project, not `myCanvasChart-clean-test`.
 4. **Recheck active-chart capture and multiscreen context** on the updated AI branch: single, double, and triple layouts; change selected chart, symbol, timeframe, and enabled ICT layers; confirm the correct active chart is captured and the 1.5-second context refresh remains intact.
-5. **Exercise the queued-question timing case.** Submit a Library question while the 1.5-second context refresh is showing. Confirm it waits and then returns a result, and confirm no chart context is sent with the query.
-6. **Add the candle PDF later, not now.** After the screenshot handoff and reference lookup are stable, make the PDF available in the project, then plan and test retrieval, source attribution, and answers grounded in the book. Do not add it to this initial connection before those tests.
-7. **Keep direct Quant integration on hold** unless LuxAlgo publishes an official documented tool or endpoint that accepts an external chart image into Quant. Do not use the alert webhook as an inbound image/chat service or claim Vela's `chart_peek` reads TradeCanvas.
-8. **Continue the AI-connection work on `feature/velanta-ai-connection`.**
+5. **Add the candle PDF later, not now.** After the screenshot handoff and reference lookup are stable, make the PDF available in the project, then plan and test retrieval, source attribution, and answers grounded in the book. Do not add it to this initial connection before those tests.
+6. **Keep direct Quant integration on hold** unless LuxAlgo publishes an official documented tool or endpoint that accepts an external chart image into Quant. Do not use the alert webhook as an inbound image/chat service or claim Vela's `chart_peek` reads TradeCanvas.
+7. **Continue the AI-connection work on `feature/velanta-ai-connection`.**
 
 ## Current user-facing reality
 

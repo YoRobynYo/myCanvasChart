@@ -6,7 +6,7 @@ Explore a real external connection for Velanta without destabilizing the tested 
 
 ## Protected baseline
 
-The implementation is on the dedicated `feature/velanta-ai-connection` branch, based on the tested multiscreen version at `d3bfff6`. Do not merge experimental work into `feature/ict-multi-screen` or update the Mac build until the connection work has been reviewed and tested.
+The implementation is on the dedicated `feature/velanta-ai-connection` branch, based on the tested multiscreen version at `d3bfff6`. Continue the AI-connection work on this branch; other branches remain independent.
 
 The existing chart experience includes the Velanta sidebar in the chart workspace, context for every open chart, active-chart identification, enabled ICT overlay state, and a 1.5-second context refresh with queued questions. Preserve that behavior. The LuxAlgo reference request must not alter charts, overlays, or trading state.
 
@@ -49,15 +49,20 @@ Detailed local setup and verification commands are in [the LuxAlgo local develop
 - The preview explains that copying replaces the system clipboard and that the user must paste and submit in Quant. The handler does not call `fetch`, the LuxAlgo bridge, or a Quant endpoint; copying is not an automatic upload.
 - Browser smoke test in the sandbox succeeded: captured the active BTC-USD chart, displayed a chart-only preview, clicked Copy, and received the success status. The forwarded origin reported `isSecureContext === true` and `ClipboardItem.supports('image/png') === true`. This validates the current Chromium-like sandbox browser only, not the user's Firefox or Brave installations.
 - MDN documents Clipboard/ClipboardItem as secure-context APIs, says PNG image representations can be written, and notes browser-specific permission/transient-activation requirements. Vite's local `http://localhost` origin is considered secure; the code calls `write()` directly from the click handler and handles rejection. References: [Clipboard API](https://developer.mozilla.org/en-US/docs/Web/API/Clipboard_API), [Clipboard.write](https://developer.mozilla.org/en-US/docs/Web/API/Clipboard/write), [ClipboardItem](https://developer.mozilla.org/en-US/docs/Web/API/ClipboardItem), and [secure contexts](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Secure_Contexts).
-- `npm test` (4/4), `npm run typecheck`, and `npm run build` passed after implementation. The Mac AI worktree and tested multiscreen branch remain untouched.
+- `npm test` (4/4), `npm run typecheck`, and `npm run build` passed after implementation.
+
+## Refresh-aware lookup queue and integrated smoke test — 2026-12-08
+
+- Extracted the refresh-aware serial lookup queue into `src/ai-setup-rebuild/refresh-aware-queue.ts` and added two automated regression tests. They verify that questions submitted during refresh wait, queued questions resume in order when refresh ends, and lookup requests run serially.
+- A live sandbox-browser UI check changed the chart from 1h to 15m, submitted a generic Fair Value Gap question during the real “Updating chart context…” interval, observed zero lookup requests while it was queued, then confirmed the request began after refresh and contained only `{"question":"What is a Fair Value Gap?"}`. LuxAlgo returned public Library material and the refresh status cleared.
+- The same UI session captured a local chart-only PNG preview and retained the download link. A real browser click copied the image successfully. Neither capture nor copy generated a LuxAlgo reference request. This validates the sandbox browser; Firefox/Brave and paste into Quant still need browser-specific verification.
+- Current checks pass: `npm test` (6/6), `npm run typecheck`, `npm run build`, and `git diff --check`.
 
 ## Remaining work
 
 1. Test the new Copy image action in the user's Firefox and Brave on the Mac, then paste into LuxAlgo Quant and verify the image appears. The download path remains the fallback. The cloud browser smoke test is not a substitute for those checks.
-2. Manually submit a new question during the 1.5-second refresh window to verify the queued-lookup behavior end to end. The queue is still present in the code, but that exact timing case was not separately exercised in the browser.
-3. Keep the PDF book as a later reference source. Add it only after the initial reference lookup works and its source, retrieval, and citation behavior can be tested.
-4. The user has confirmed that LuxAlgo Quant can read the downloaded TradeCanvas image and recognize candle-name and structure labels after manual attachment. Keep this as the verified image-analysis path. A future direct handoff requires LuxAlgo to document an endpoint or MCP tool that accepts an external image into Quant; do not substitute the alert webhook or claim `chart_peek` reads TradeCanvas (it reads Vela).
-5. Keep the tested multiscreen branch and Mac worktree untouched until the experimental branch has been reviewed and approved for transfer.
+2. Keep the PDF book as a later reference source. Add it only after the initial reference lookup works and its source, retrieval, and citation behavior can be tested.
+3. The user has confirmed that LuxAlgo Quant can read the downloaded TradeCanvas image and recognize candle-name and structure labels after manual attachment. Keep this as the verified image-analysis path. A future direct handoff requires LuxAlgo to document an endpoint or MCP tool that accepts an external image into Quant; do not substitute the alert webhook or claim `chart_peek` reads TradeCanvas (it reads Vela).
 
 ## Completion criteria for this reference prototype
 
@@ -65,7 +70,7 @@ Detailed local setup and verification commands are in [the LuxAlgo local develop
 - The interface clearly says the output is source material, not AI-generated chart analysis.
 - The active-chart image can be captured and previewed locally. It can be explicitly copied to the system clipboard or downloaded for manual transfer; the app does not send it to Quant. Firefox/Brave and Mac clipboard behavior still need user-device validation.
 - No chart context or candle data is sent to LuxAlgo, and no charts or trades can be changed.
-- The active chart and all open-chart context continue to update correctly after the 1.5-second grace period. The queued-question timing case remains to be checked manually.
+- The active chart and all open-chart context continue to update correctly after the 1.5-second grace period. Queue unit tests and the live sandbox UI timing case pass.
 - User-tested on Mac: Quant identified visible candle labels (including Engulfing, Shooting Star, and Hanging Man) and CHoCH/demand annotations in a manually attached TradeCanvas chart image. The image was attached by the user in LuxAlgo; Velanta did not transmit it.
 - A provider outage is shown clearly with no silent fallback or fabricated result.
 - Existing chart tests, typecheck, and production build pass; verified on 2026-12-07.
