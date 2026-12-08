@@ -104,7 +104,7 @@ export function mountAiSetupPanel(
     </form>
     <section class="ai-setup-panel__capture" aria-label="Local chart screenshot preview">
       <button class="ai-setup-panel__capture-button" type="button">Capture active chart</button>
-      <p class="ai-setup-panel__capture-status" role="status" aria-live="polite">Local preview only. Capture does not send the image; you can choose to download it for manual attachment in LuxAlgo Quant.</p>
+      <p class="ai-setup-panel__capture-status" role="status" aria-live="polite">Local preview only. Capture does not send the image; copy or download it only if you choose.</p>
     </section>
     <div class="ai-setup-panel__messages" aria-live="polite">
       <p class="ai-setup-message ai-setup-message--assistant">This first LuxAlgo connection looks up public Library references. It does not call Quant or analyze TradeCanvas candle data.</p>
@@ -123,6 +123,7 @@ export function mountAiSetupPanel(
   let contextUpdating = false;
   let captureInProgress = false;
   let captureObjectUrl: string | undefined;
+  let captureBlob: Blob | undefined;
   let captureCard: HTMLElement | undefined;
   const pendingQuestions: { question: string; reply: HTMLElement }[] = [];
   let lookupQueue = Promise.resolve();
@@ -258,9 +259,10 @@ export function mountAiSetupPanel(
   const clearCapturePreview = () => {
     if (captureObjectUrl) URL.revokeObjectURL(captureObjectUrl);
     captureObjectUrl = undefined;
+    captureBlob = undefined;
     captureCard?.remove();
     captureCard = undefined;
-    captureStatus.textContent = 'Local preview only. Capture does not send the image; you can choose to download it for manual attachment in LuxAlgo Quant.';
+    captureStatus.textContent = 'Local preview only. Capture does not send the image; copy or download it only if you choose.';
   };
 
   const onCapture = async () => {
@@ -273,6 +275,7 @@ export function mountAiSetupPanel(
       if (!captured?.blob.size) throw new Error('The chart did not provide an image.');
 
       clearCapturePreview();
+      captureBlob = captured.blob;
       captureObjectUrl = URL.createObjectURL(captured.blob);
       const card = document.createElement('article');
       card.className = 'ai-setup-message ai-setup-message--assistant ai-setup-capture-preview';
@@ -282,23 +285,48 @@ export function mountAiSetupPanel(
       image.src = captureObjectUrl;
       image.alt = `Local preview of chart ${captured.chart.chartIndex}, ${captured.chart.symbol}, ${captured.chart.timeframe}`;
       const note = document.createElement('small');
-      note.textContent = 'This chart-only image is still local. Download it, then attach it manually in LuxAlgo Quant if you want Quant to see it.';
+      note.textContent = 'This chart-only image stays in Velanta until you choose to copy or download it. Copy replaces the system clipboard; paste and submit it in LuxAlgo Quant only if you choose. Capture never sends it automatically.';
       const downloadLink = document.createElement('a');
       downloadLink.className = 'ai-setup-capture-preview__download';
       downloadLink.href = captureObjectUrl;
       downloadLink.download = `tradecanvas-chart-${captured.chart.chartIndex}-${captured.chart.symbol}-${captured.chart.timeframe}.png`
         .replace(/[^a-z0-9.-]/gi, '-');
       downloadLink.textContent = 'Download image to attach to Quant';
+      const copyButton = document.createElement('button');
+      copyButton.type = 'button';
+      copyButton.className = 'ai-setup-capture-preview__copy';
+      copyButton.textContent = 'Copy image to paste into Quant';
+      copyButton.addEventListener('click', async () => {
+        if (!captureBlob) return;
+        if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
+          captureStatus.textContent = 'Image copy is not available in this browser. Download the image instead.';
+          return;
+        }
+        if (captureBlob.type !== 'image/png') {
+          captureStatus.textContent = 'This browser image is not PNG, so it cannot be copied. Download it instead.';
+          return;
+        }
+        copyButton.disabled = true;
+        captureStatus.textContent = 'Copying the chart image to this clipboard…';
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': captureBlob })]);
+          captureStatus.textContent = 'Copied to clipboard. Switch to LuxAlgo Quant and paste; it is not sent until you submit it there.';
+        } catch {
+          captureStatus.textContent = 'The browser could not copy the image. Download it instead, then attach it to Quant.';
+        } finally {
+          copyButton.disabled = false;
+        }
+      });
       const clearButton = document.createElement('button');
       clearButton.type = 'button';
       clearButton.className = 'ai-setup-capture-preview__clear';
       clearButton.textContent = 'Clear preview';
       clearButton.addEventListener('click', clearCapturePreview, { once: true });
-      card.append(heading, image, note, downloadLink, clearButton);
+      card.append(heading, image, note, copyButton, downloadLink, clearButton);
       captureCard = card;
       messages.append(card);
       messages.scrollTop = messages.scrollHeight;
-      captureStatus.textContent = 'Chart-only preview captured locally. Download and attach it in Quant only if you choose; nothing was uploaded.';
+      captureStatus.textContent = 'Chart-only preview captured locally. Copy or download it only if you choose; nothing was uploaded.';
     } catch (error) {
       captureStatus.textContent = error instanceof Error
         ? `Could not capture the chart preview: ${error.message}`
