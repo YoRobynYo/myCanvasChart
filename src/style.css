@@ -155,6 +155,16 @@ body.ai-setup-open .ai-setup-workspace { grid-template-columns: minmax(280px, 34
 .ai-setup-panel__input { box-sizing: border-box; min-width: 0; min-height: 96px; max-height: 180px; flex: 1; resize: vertical; padding: 9px 10px; color: #e5e7eb; background: #171e29; border: 1px solid #384252; border-radius: 6px; font: inherit; }
 .ai-setup-panel__input-row button { min-height: 36px; padding: 8px 12px; color: #071014; background: #5eead4; border: 0; border-radius: 6px; font: 650 12px system-ui, sans-serif; cursor: pointer; }
 .ai-setup-panel__note { margin: 0; padding: 0 12px 12px; color: #7f8da1; font-size: 10px; }
+.ai-setup-panel__connection { margin: 0; padding: 8px 12px 0; color: #fbbf24; font-size: 10px; }
+.ai-setup-panel__connection[data-connected="true"] { color: #5eead4; }
+.ai-setup-reference__title { display: block; color: #f8fafc; font-size: 13px; }
+.ai-setup-reference__family { color: #5eead4; font-size: 10px; }
+.ai-setup-reference__summary { margin: 8px 0; }
+.ai-setup-reference__search-terms { display: block; color: #94a3b8; font-size: 10px; }
+.ai-setup-reference__matches { display: grid; gap: 7px; margin: 8px 0; padding-left: 18px; }
+.ai-setup-reference__matches li { overflow-wrap: anywhere; }
+.ai-setup-reference a { color: #5eead4; }
+.ai-setup-reference__notice { display: block; margin-top: 8px; color: #94a3b8; font-size: 10px; }
 .ai-setup-toggle { margin-left: 4px; min-height: 28px; padding: 0 10px; color: #d9f9f3; background: #173a39; border: 1px solid #2f6962; border-radius: 6px; font: 650 12px system-ui, sans-serif; cursor: pointer; }
 .ai-setup-toggle:hover { background: #20504d; }
 .ai-setup-workspace > .tcw-grid-cells { width: 100%; min-width: 0; min-height: 0; height: 100%; }

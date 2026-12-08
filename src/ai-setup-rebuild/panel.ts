@@ -19,6 +19,25 @@ export type AiSetupPanelHandle = {
   destroy(): void;
 };
 
+type ReferenceMatch = {
+  kind: 'concept' | 'indicator';
+  name: string;
+  family?: string;
+  description?: string;
+  url: string;
+};
+
+type LuxAlgoReference = {
+  source: string;
+  mode: 'reference-lookup-only';
+  query?: string;
+  queryUsed?: string;
+  concept: { name: string; family?: string; summary: string; url?: string } | null;
+  matches: ReferenceMatch[];
+  chartContextSent: false;
+  notice: string;
+};
+
 const modelNames: Record<keyof AiSetupChartContext['activeModels'], string> = {
   base: 'ICT Base',
   ict1: 'ICT-1',
@@ -38,9 +57,28 @@ function formatChart(context: AiSetupChartContext, activeChartIndex: number): st
   return `<div class="ai-setup-panel__chart"><span>Chart ${context.chartIndex}${activeLabel}</span><strong>${escapeHtml(context.provider)} · ${escapeHtml(context.symbol)} · ${escapeHtml(context.timeframe)}</strong><span>Active models: ${active.length ? active.map(escapeHtml).join(', ') : 'None'}</span></div>`;
 }
 
-export function mountAiSetupPanel(
-  getContext: () => AiSetupContext,
-): AiSetupPanelHandle {
+function trustedLuxAlgoUrl(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.hostname === 'www.luxalgo.com' ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function appendLink(parent: HTMLElement, label: string, href: string | undefined): void {
+  const safeHref = trustedLuxAlgoUrl(href);
+  if (!safeHref) return;
+  const link = document.createElement('a');
+  link.href = safeHref;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.textContent = label;
+  parent.append(link);
+}
+
+export function mountAiSetupPanel(getContext: () => AiSetupContext): AiSetupPanelHandle {
   const panel = document.createElement('aside');
   panel.className = 'ai-setup-panel';
   panel.hidden = true;
@@ -51,23 +89,26 @@ export function mountAiSetupPanel(
       <button class="ai-setup-panel__close" type="button" aria-label="Close assistant">×</button>
     </header>
     <section class="ai-setup-panel__context" aria-live="polite"></section>
+    <p class="ai-setup-panel__connection" role="status" aria-live="polite">Checking LuxAlgo Library…</p>
     <form class="ai-setup-panel__form">
-      <label class="ai-setup-panel__label" for="ai-setup-question">Ask about these charts</label>
-      <div class="ai-setup-panel__input-row"><textarea id="ai-setup-question" class="ai-setup-panel__input" rows="4" placeholder="Ask about this chart or all charts…" autocomplete="off"></textarea><button type="submit">Ask</button></div>
+      <label class="ai-setup-panel__label" for="ai-setup-question">Search the LuxAlgo Library</label>
+      <div class="ai-setup-panel__input-row"><textarea id="ai-setup-question" class="ai-setup-panel__input" rows="4" placeholder="Ask about an ICT or chart-analysis concept…" autocomplete="off"></textarea><button type="submit">Search</button></div>
     </form>
     <div class="ai-setup-panel__messages" aria-live="polite">
-      <p class="ai-setup-message ai-setup-message--assistant">I can see the open charts and the currently selected chart. This first version is read-only and uses preset replies.</p>
+      <p class="ai-setup-message ai-setup-message--assistant">This first LuxAlgo connection looks up public Library references. It does not call Quant or analyze TradeCanvas candle data.</p>
     </div>
-    <p class="ai-setup-panel__note">Read-only preview · no chart changes or trade execution</p>`;
+    <p class="ai-setup-panel__note">Reference lookup only · the typed question is sent to LuxAlgo; no chart context is sent · no chart changes or trades</p>`;
 
   const contextBox = panel.querySelector<HTMLElement>('.ai-setup-panel__context')!;
+  const connectionStatus = panel.querySelector<HTMLElement>('.ai-setup-panel__connection')!;
   const messages = panel.querySelector<HTMLElement>('.ai-setup-panel__messages')!;
   const form = panel.querySelector<HTMLFormElement>('.ai-setup-panel__form')!;
   const input = panel.querySelector<HTMLTextAreaElement>('.ai-setup-panel__input')!;
   const closeButton = panel.querySelector<HTMLButtonElement>('.ai-setup-panel__close')!;
   let latestContext: AiSetupContext = getContext();
   let contextUpdating = false;
-  const pendingQuestions: string[] = [];
+  const pendingQuestions: { question: string; reply: HTMLElement }[] = [];
+  let lookupQueue = Promise.resolve();
 
   const renderContext = () => {
     const chartRows = latestContext.charts
@@ -86,47 +127,125 @@ export function mountAiSetupPanel(
     renderContext();
   };
 
-  const answer = (question: string): string => {
-    const q = question.trim().toLowerCase();
-    const requestedChart = q.match(/\b(?:chart|screen)\s*#?\s*(\d+)\b/);
-    const asksAboutAllCharts = /\b(?:all|every|each|compare|across)\b/.test(q)
-      && /\b(?:chart|screen|multi|workspace)\w*/.test(q);
-
-    if (asksAboutAllCharts) {
-      const summaries = latestContext.charts.map((chart) => {
-        const active = activeModelNames(chart);
-        const role = chart.chartIndex === latestContext.activeChartIndex ? ' (active)' : '';
-        return `Chart ${chart.chartIndex}${role}: ${chart.provider} ${chart.symbol}, ${chart.timeframe}; active models: ${active.length ? active.join(', ') : 'none'}`;
-      });
-      return summaries.length
-        ? `I can see ${summaries.length} open chart${summaries.length === 1 ? '' : 's'}:\n${summaries.join('\n')}\nThis is a read-only preview; full AI analysis will be connected later.`
-        : 'No charts are open yet. This is a read-only preview.';
+  const checkConnection = async () => {
+    try {
+      const response = await fetch('/api/luxalgo/status', { headers: { Accept: 'application/json' } });
+      const status = await response.json() as { connected?: boolean };
+      connectionStatus.textContent = status.connected
+        ? 'LuxAlgo public Library connected · Quant not used in this prototype'
+        : 'LuxAlgo public Library tools were not found';
+      connectionStatus.dataset.connected = String(Boolean(status.connected));
+    } catch {
+      connectionStatus.textContent = 'LuxAlgo Library is unavailable in this run mode';
+      connectionStatus.dataset.connected = 'false';
     }
-
-    const requestedIndex = requestedChart ? Number(requestedChart[1]) : latestContext.activeChartIndex;
-    const chart = latestContext.charts.find((item) => item.chartIndex === requestedIndex);
-    if (!chart) return `I can’t find chart ${requestedIndex} in the current layout. I can see ${latestContext.charts.length} open chart${latestContext.charts.length === 1 ? '' : 's'}.`;
-
-    const active = activeModelNames(chart);
-    if (/\b(model|ict|enabled|active)\b/.test(q)) {
-      return `Chart ${chart.chartIndex} is ${chart.provider} ${chart.symbol} on ${chart.timeframe}. Active models: ${active.length ? active.join(', ') : 'none'}.`;
-    }
-    return `I’m connected to chart ${chart.chartIndex} (${chart.provider} ${chart.symbol}, ${chart.timeframe}) and can see ${active.length ? active.join(', ') : 'no active ICT models'}. This preview is read-only; full AI analysis will be connected later.`;
   };
 
-  const appendReply = (question: string) => {
-    const reply = document.createElement('p');
-    reply.className = 'ai-setup-message ai-setup-message--assistant';
-    reply.textContent = answer(question);
+  const createReplyPlaceholder = (text: string): HTMLElement => {
+    const reply = document.createElement('div');
+    reply.className = 'ai-setup-message ai-setup-message--assistant ai-setup-reference';
+    reply.setAttribute('aria-live', 'polite');
+    reply.textContent = text;
     messages.append(reply);
     messages.scrollTop = messages.scrollHeight;
+    return reply;
+  };
+
+  const renderReference = (reply: HTMLElement, data: LuxAlgoReference) => {
+    reply.replaceChildren();
+    const heading = document.createElement('strong');
+    heading.className = 'ai-setup-reference__title';
+    heading.textContent = data.concept?.name
+      ? `LuxAlgo Library · ${data.concept.name}`
+      : 'LuxAlgo Library search results';
+    reply.append(heading);
+
+    if (data.concept?.family) {
+      const family = document.createElement('span');
+      family.className = 'ai-setup-reference__family';
+      family.textContent = data.concept.family;
+      reply.append(family);
+    }
+
+    const summaryText = data.concept?.summary
+      || data.matches.find((match) => match.description)?.description
+      || 'No matching public concept or indicator was returned.';
+    const summary = document.createElement('p');
+    summary.className = 'ai-setup-reference__summary';
+    summary.textContent = summaryText;
+    reply.append(summary);
+
+    if (data.query && data.queryUsed && data.query.toLowerCase() !== data.queryUsed.toLowerCase()) {
+      const terms = document.createElement('small');
+      terms.className = 'ai-setup-reference__search-terms';
+      terms.textContent = `Library search terms: ${data.queryUsed}`;
+      reply.append(terms);
+    }
+
+    if (data.concept?.url) appendLink(reply, 'Open the LuxAlgo concept page', data.concept.url);
+
+    if (data.matches.length > 0) {
+      const list = document.createElement('ul');
+      list.className = 'ai-setup-reference__matches';
+      for (const match of data.matches) {
+        const item = document.createElement('li');
+        const matchLink = document.createElement('a');
+        const safeHref = trustedLuxAlgoUrl(match.url);
+        if (safeHref) {
+          matchLink.href = safeHref;
+          matchLink.target = '_blank';
+          matchLink.rel = 'noopener noreferrer';
+        }
+        matchLink.textContent = `${match.name} (${match.kind})`;
+        item.append(matchLink);
+        if (match.description) {
+          const description = document.createElement('span');
+          description.textContent = ` — ${match.description}`;
+          item.append(description);
+        }
+        list.append(item);
+      }
+      reply.append(list);
+    }
+
+    const notice = document.createElement('small');
+    notice.className = 'ai-setup-reference__notice';
+    notice.textContent = data.notice;
+    reply.append(notice);
+    messages.scrollTop = messages.scrollHeight;
+  };
+
+  const performLookup = async (question: string, reply: HTMLElement) => {
+    reply.textContent = 'Searching the public LuxAlgo Library…';
+    try {
+      // Intentionally send only the typed query. The chart context shown above stays local.
+      const response = await fetch('/api/luxalgo/reference', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ question }),
+      });
+      const payload = await response.json() as LuxAlgoReference & { error?: string };
+      if (!response.ok) throw new Error(payload.error || 'LuxAlgo Library lookup failed.');
+      renderReference(reply, payload);
+    } catch (error) {
+      reply.textContent = error instanceof Error
+        ? error.message
+        : 'LuxAlgo Library is temporarily unavailable. Your charts were not changed.';
+    }
+  };
+
+  const queueLookup = (question: string, reply: HTMLElement) => {
+    lookupQueue = lookupQueue.then(() => performLookup(question, reply));
   };
 
   const setUpdating = (updating: boolean) => {
     contextUpdating = updating;
     renderContext();
     if (!updating) {
-      while (pendingQuestions.length > 0) appendReply(pendingQuestions.shift()!);
+      while (pendingQuestions.length > 0) {
+        const pending = pendingQuestions.shift()!;
+        queueLookup(pending.question, pending.reply);
+      }
     }
   };
 
@@ -145,13 +264,12 @@ export function mountAiSetupPanel(
     user.textContent = question;
     messages.append(user);
     input.value = '';
-    if (contextUpdating) {
-      pendingQuestions.push(question);
-      renderContext();
-      messages.scrollTop = messages.scrollHeight;
-      return;
-    }
-    appendReply(question);
+
+    const reply = createReplyPlaceholder(contextUpdating
+      ? 'Waiting for the chart context refresh to finish…'
+      : 'Searching the public LuxAlgo Library…');
+    if (contextUpdating) pendingQuestions.push({ question, reply });
+    else queueLookup(question, reply);
   };
 
   const onClose = () => setOpen(false);
@@ -159,6 +277,7 @@ export function mountAiSetupPanel(
   closeButton.addEventListener('click', onClose);
   document.body.append(panel);
   refresh();
+  void checkConnection();
 
   return {
     element: panel,

@@ -19,6 +19,8 @@ npm run dev
 
 Then open the address Vite prints (http://localhost:5173). Other scripts:
 
+On `feature/velanta-ai-connection`, `npm run dev` starts the local, read-only LuxAlgo Library reference prototype. See the [Velanta/LuxAlgo local development guide](docs/velanta-luxalgo-local-dev.md) for its limits, data flow, and test commands.
+
 | Script | What it does |
 |---|---|
 | `npm run build` | Type-checks, then builds the site into `dist/` |
