@@ -19,6 +19,11 @@ export type AiSetupPanelHandle = {
   destroy(): void;
 };
 
+export type LocalChartCapture = {
+  blob: Blob;
+  chart: AiSetupChartContext;
+};
+
 type ReferenceMatch = {
   kind: 'concept' | 'indicator';
   name: string;
@@ -78,7 +83,10 @@ function appendLink(parent: HTMLElement, label: string, href: string | undefined
   parent.append(link);
 }
 
-export function mountAiSetupPanel(getContext: () => AiSetupContext): AiSetupPanelHandle {
+export function mountAiSetupPanel(
+  getContext: () => AiSetupContext,
+  captureActiveChart: () => Promise<LocalChartCapture | null>,
+): AiSetupPanelHandle {
   const panel = document.createElement('aside');
   panel.className = 'ai-setup-panel';
   panel.hidden = true;
@@ -94,6 +102,10 @@ export function mountAiSetupPanel(getContext: () => AiSetupContext): AiSetupPane
       <label class="ai-setup-panel__label" for="ai-setup-question">Search the LuxAlgo Library</label>
       <div class="ai-setup-panel__input-row"><textarea id="ai-setup-question" class="ai-setup-panel__input" rows="4" placeholder="Ask about an ICT or chart-analysis concept…" autocomplete="off"></textarea><button type="submit">Search</button></div>
     </form>
+    <section class="ai-setup-panel__capture" aria-label="Local chart screenshot preview">
+      <button class="ai-setup-panel__capture-button" type="button">Capture active chart</button>
+      <p class="ai-setup-panel__capture-status" role="status" aria-live="polite">Local preview only. The image is not sent to LuxAlgo or any AI.</p>
+    </section>
     <div class="ai-setup-panel__messages" aria-live="polite">
       <p class="ai-setup-message ai-setup-message--assistant">This first LuxAlgo connection looks up public Library references. It does not call Quant or analyze TradeCanvas candle data.</p>
     </div>
@@ -105,8 +117,13 @@ export function mountAiSetupPanel(getContext: () => AiSetupContext): AiSetupPane
   const form = panel.querySelector<HTMLFormElement>('.ai-setup-panel__form')!;
   const input = panel.querySelector<HTMLTextAreaElement>('.ai-setup-panel__input')!;
   const closeButton = panel.querySelector<HTMLButtonElement>('.ai-setup-panel__close')!;
+  const captureButton = panel.querySelector<HTMLButtonElement>('.ai-setup-panel__capture-button')!;
+  const captureStatus = panel.querySelector<HTMLElement>('.ai-setup-panel__capture-status')!;
   let latestContext: AiSetupContext = getContext();
   let contextUpdating = false;
+  let captureInProgress = false;
+  let captureObjectUrl: string | undefined;
+  let captureCard: HTMLElement | undefined;
   const pendingQuestions: { question: string; reply: HTMLElement }[] = [];
   let lookupQueue = Promise.resolve();
 
@@ -238,6 +255,54 @@ export function mountAiSetupPanel(getContext: () => AiSetupContext): AiSetupPane
     lookupQueue = lookupQueue.then(() => performLookup(question, reply));
   };
 
+  const clearCapturePreview = () => {
+    if (captureObjectUrl) URL.revokeObjectURL(captureObjectUrl);
+    captureObjectUrl = undefined;
+    captureCard?.remove();
+    captureCard = undefined;
+    captureStatus.textContent = 'Local preview only. The image is not sent to LuxAlgo or any AI.';
+  };
+
+  const onCapture = async () => {
+    if (captureInProgress) return;
+    captureInProgress = true;
+    captureButton.disabled = true;
+    captureStatus.textContent = 'Capturing the active chart locally…';
+    try {
+      const captured = await captureActiveChart();
+      if (!captured?.blob.size) throw new Error('The chart did not provide an image.');
+
+      clearCapturePreview();
+      captureObjectUrl = URL.createObjectURL(captured.blob);
+      const card = document.createElement('article');
+      card.className = 'ai-setup-message ai-setup-message--assistant ai-setup-capture-preview';
+      const heading = document.createElement('strong');
+      heading.textContent = `Local chart preview · Chart ${captured.chart.chartIndex} · ${captured.chart.provider} · ${captured.chart.symbol} · ${captured.chart.timeframe}`;
+      const image = document.createElement('img');
+      image.src = captureObjectUrl;
+      image.alt = `Local preview of chart ${captured.chart.chartIndex}, ${captured.chart.symbol}, ${captured.chart.timeframe}`;
+      const note = document.createElement('small');
+      note.textContent = 'This chart-only image remains in this browser. It has not been sent anywhere.';
+      const clearButton = document.createElement('button');
+      clearButton.type = 'button';
+      clearButton.className = 'ai-setup-capture-preview__clear';
+      clearButton.textContent = 'Clear preview';
+      clearButton.addEventListener('click', clearCapturePreview, { once: true });
+      card.append(heading, image, note, clearButton);
+      captureCard = card;
+      messages.append(card);
+      messages.scrollTop = messages.scrollHeight;
+      captureStatus.textContent = 'Chart-only preview captured locally; nothing was sent.';
+    } catch (error) {
+      captureStatus.textContent = error instanceof Error
+        ? `Could not capture the chart preview: ${error.message}`
+        : 'Could not capture the chart preview. Nothing was sent.';
+    } finally {
+      captureInProgress = false;
+      captureButton.disabled = false;
+    }
+  };
+
   const setUpdating = (updating: boolean) => {
     contextUpdating = updating;
     renderContext();
@@ -275,6 +340,7 @@ export function mountAiSetupPanel(getContext: () => AiSetupContext): AiSetupPane
   const onClose = () => setOpen(false);
   form.addEventListener('submit', onSubmit);
   closeButton.addEventListener('click', onClose);
+  captureButton.addEventListener('click', onCapture);
   document.body.append(panel);
   refresh();
   void checkConnection();
@@ -287,6 +353,8 @@ export function mountAiSetupPanel(getContext: () => AiSetupContext): AiSetupPane
     destroy() {
       form.removeEventListener('submit', onSubmit);
       closeButton.removeEventListener('click', onClose);
+      captureButton.removeEventListener('click', onCapture);
+      if (captureObjectUrl) URL.revokeObjectURL(captureObjectUrl);
       panel.remove();
       document.body.classList.remove('ai-setup-open');
     },

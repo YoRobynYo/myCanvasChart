@@ -26,6 +26,8 @@ The local Vite middleware uses `@modelcontextprotocol/sdk` and only calls the pu
 
 The existing multiscreen context is still displayed locally in Velanta. It is refreshed after the existing 1.5-second grace period, and a submitted question waits in the existing queue while that refresh is pending. This context is informational only and is not added to the LuxAlgo reference request.
 
+Velanta also has a **Capture active chart** control that uses TradeCanvas's native `screenshotBlob()` method to show the selected chart's canvas output in a local browser preview. The preview is an in-memory browser object URL; the capture action makes no request, uploads no image, and sends nothing to LuxAlgo or an AI. This is a capture/preview experiment only, not chart analysis.
+
 Detailed local setup and verification commands are in [the LuxAlgo local development guide](../docs/velanta-luxalgo-local-dev.md).
 
 ## Validation completed — 2026-12-07
@@ -34,17 +36,26 @@ Detailed local setup and verification commands are in [the LuxAlgo local develop
 - Browser checks covered one, two, and three charts. Velanta displayed each open chart, followed the active chart, showed the existing “Updating chart context…” grace period, and settled with refreshed context. The Fair Value Gap reference result displayed source text, links, and the reference-only disclaimer.
 - `npm test` passed all 4 tests; `npm run typecheck` and `npm run build` both passed after the latest implementation changes.
 
+## Local chart preview implementation — 2026-12-08
+
+- Added a Velanta button that captures only the active chart using the chart library's native screenshot API, previews it inside Velanta, and lets the user clear the temporary image.
+- The capture callback only returns a Blob to the panel. It does not call `fetch`, use the LuxAlgo bridge, or connect a vision model.
+- Browser smoke checks passed with one, two, and three chart layouts; in the two- and three-chart layouts, the selected second and third charts respectively appeared as the captured chart. The image used a `blob:` URL, no new network resource appeared during capture, and clearing the preview revoked the URL.
+- Automated chart tests, TypeScript typecheck, and production build pass with this change. This browser smoke test was in the cloud preview; still verify the capture visually in the Mac worktree and in Firefox and Brave before considering any Mac integration.
+
 ## Remaining work
 
-1. Manually submit a new question during the 1.5-second refresh window to verify the queued-lookup behavior end to end. The queue is still present in the code, but that exact timing case was not separately exercised in the browser.
-2. Keep the PDF book as a later reference source. Add it only after the initial reference lookup works and its source, retrieval, and citation behavior can be tested.
-3. If Robyn wants actual conversational analysis of TradeCanvas charts, investigate a separate supported model/API path. Before any chart context is sent, document cost/usage, sign-in, privacy/data handling, and request limits, and obtain explicit agreement on the exact data sent. Do not assume this public Library connection can answer chart-analysis questions.
-4. Keep the tested multiscreen branch and Mac build untouched until the experimental branch has been reviewed and approved for transfer.
+1. Verify chart capture and clear-preview behavior visually in the Mac worktree and test Firefox and Brave. No cross-browser test has yet been performed.
+2. Manually submit a new question during the 1.5-second refresh window to verify the queued-lookup behavior end to end. The queue is still present in the code, but that exact timing case was not separately exercised in the browser.
+3. Keep the PDF book as a later reference source. Add it only after the initial reference lookup works and its source, retrieval, and citation behavior can be tested.
+4. If Robyn later wants actual conversational analysis of TradeCanvas charts, investigate a separate supported vision-AI path. Do not treat the local screenshot preview or public Library lookup as chart analysis.
+5. Keep the tested multiscreen branch and Mac worktree untouched until the experimental branch has been reviewed and approved for transfer.
 
 ## Completion criteria for this reference prototype
 
 - Velanta displays live LuxAlgo public Library results for supported terms.
 - The interface clearly says the output is source material, not AI-generated chart analysis.
+- The active-chart image can be captured and previewed locally; it is not sent anywhere. Cross-browser manual validation is still required.
 - No chart context or candle data is sent to LuxAlgo, and no charts or trades can be changed.
 - The active chart and all open-chart context continue to update correctly after the 1.5-second grace period. The queued-question timing case remains to be checked manually.
 - A provider outage is shown clearly with no silent fallback or fabricated result.

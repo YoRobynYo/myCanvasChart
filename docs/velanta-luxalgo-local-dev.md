@@ -31,10 +31,15 @@ curl -s http://localhost:5173/api/luxalgo/reference \
 
 The expected response is labelled `reference-lookup-only` and includes source matches and, when available, a public concept explanation. If LuxAlgo is unavailable, the bridge returns a clear error; it does not switch providers or invent an answer. If the exact question produces no search matches, it makes one retry with a simplified phrase and labels that phrase in a successful result.
 
+## Preview a chart locally
+
+Velanta's **Capture active chart** button uses TradeCanvas's native `screenshotBlob()` method to compose the active chart's canvas layers into an image preview inside the panel. The image is held as a browser-local object URL; the capture action does not call an API, upload the image, or send it to LuxAlgo or an AI. Use **Clear preview** to release the temporary image, or close the tab to discard it. This captures the chart area, not the browser window or the whole page.
+
 ## Data and safety boundaries
 
 - The browser calls the local Vite endpoint. The MCP SDK and LuxAlgo endpoint are contacted from the local development server, not directly from the browser.
 - The typed question and a fixed, generic lookup-purpose string are sent to `https://mcp.luxalgo.com/mcp`. If the exact question returns no results, a simplified version of the question may also be sent once. No active chart metadata, ICT overlay state, screenshots, or candle/OHLC data are included.
+- The chart preview is a separate local action. It calls the chart library's screenshot method and creates a browser-local preview only; it makes no network request. No vision-AI provider is connected.
 - The chart context remains visible in Velanta and continues to refresh after the existing 1.5-second delay. Questions submitted during that refresh remain queued, but the context is not sent with the lookup.
 - The bridge only calls `library_search` and `library_get_concept`. It does not invoke account, Quant, Vela chart-control, trading, or other MCP tools.
 - The returned content is displayed as text, and links are restricted to HTTPS pages on `www.luxalgo.com`.

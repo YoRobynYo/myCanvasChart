@@ -207,6 +207,22 @@ assistantPanel = mountAiSetupPanel(() => {
       };
     }),
   } satisfies AiSetupContext;
+}, async () => {
+  const widget = grid.getActiveWidget();
+  const blob = await widget.getChart().screenshotBlob();
+  if (!blob) return null;
+  const widgets = grid.getWidgets();
+  const setup = setups.get(widget);
+  return {
+    blob,
+    chart: {
+      chartIndex: Math.max(1, widgets.indexOf(widget) + 1),
+      provider: 'Coinbase',
+      symbol: widget.getSymbol(),
+      timeframe: widget.getTimeframe(),
+      activeModels: setup?.state ?? { base: false, ict1: false, ict2: false, ict4: false },
+    },
+  };
 });
 
 if (gridBar && !gridBar.querySelector('.ai-setup-toggle')) {
