@@ -58,6 +58,7 @@ Detailed local setup and verification commands are in [the LuxAlgo local develop
 - The active-chart image can be captured and previewed locally; it is not sent anywhere. Cross-browser manual validation is still required.
 - No chart context or candle data is sent to LuxAlgo, and no charts or trades can be changed.
 - The active chart and all open-chart context continue to update correctly after the 1.5-second grace period. The queued-question timing case remains to be checked manually.
+- User-tested on Mac: Quant identified visible candle labels (including Engulfing, Shooting Star, and Hanging Man) and CHoCH/demand annotations in a manually attached TradeCanvas chart image. The image was attached by the user in LuxAlgo; Velanta did not transmit it.
 - A provider outage is shown clearly with no silent fallback or fabricated result.
 - Existing chart tests, typecheck, and production build pass; verified on 2026-12-07.
 - Local-only development instructions explain network disclosure and the absence of a production API server.
