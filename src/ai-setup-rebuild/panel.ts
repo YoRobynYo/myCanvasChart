@@ -1,3 +1,5 @@
+import { RefreshAwareQueue } from './refresh-aware-queue.ts';
+
 export type AiSetupChartContext = {
   chartIndex: number;
   provider: string;
@@ -125,8 +127,9 @@ export function mountAiSetupPanel(
   let captureObjectUrl: string | undefined;
   let captureBlob: Blob | undefined;
   let captureCard: HTMLElement | undefined;
-  const pendingQuestions: { question: string; reply: HTMLElement }[] = [];
-  let lookupQueue = Promise.resolve();
+  const lookupQueue = new RefreshAwareQueue<{ question: string; reply: HTMLElement }>(
+    ({ question, reply }) => performLookup(question, reply),
+  );
 
   const renderContext = () => {
     const chartRows = latestContext.charts
@@ -252,10 +255,6 @@ export function mountAiSetupPanel(
     }
   };
 
-  const queueLookup = (question: string, reply: HTMLElement) => {
-    lookupQueue = lookupQueue.then(() => performLookup(question, reply));
-  };
-
   const clearCapturePreview = () => {
     if (captureObjectUrl) URL.revokeObjectURL(captureObjectUrl);
     captureObjectUrl = undefined;
@@ -339,13 +338,8 @@ export function mountAiSetupPanel(
 
   const setUpdating = (updating: boolean) => {
     contextUpdating = updating;
+    lookupQueue.setPaused(updating);
     renderContext();
-    if (!updating) {
-      while (pendingQuestions.length > 0) {
-        const pending = pendingQuestions.shift()!;
-        queueLookup(pending.question, pending.reply);
-      }
-    }
   };
 
   const setOpen = (open: boolean) => {
@@ -367,8 +361,7 @@ export function mountAiSetupPanel(
     const reply = createReplyPlaceholder(contextUpdating
       ? 'Waiting for the chart context refresh to finish…'
       : 'Searching the public LuxAlgo Library…');
-    if (contextUpdating) pendingQuestions.push({ question, reply });
-    else queueLookup(question, reply);
+    lookupQueue.submit({ question, reply });
   };
 
   const onClose = () => setOpen(false);

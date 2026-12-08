@@ -9,7 +9,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "typecheck": "tsc",
-    "test": "node --experimental-strip-types --test tests/ict-base/*.test.ts tests/ict4/*.test.ts"
+    "test": "node --experimental-strip-types --test tests/ict-base/*.test.ts tests/ict4/*.test.ts tests/ai-connection/*.test.ts"
   },
   "dependencies": {
     "@tradecanvas/chart": "^2.11.1"
