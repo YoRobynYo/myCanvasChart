@@ -1,5 +1,6 @@
 import './style.css';
 import { mountAiSetupPanel, type AiSetupContext, type AiSetupPanelHandle } from './ai-setup-rebuild/panel.ts';
+import { buildChartScreenshotLayerBundle } from './ai-setup-rebuild/chart-layer-bundle.ts';
 import { createIctBaseOverlay } from './ict-base/overlay.ts';
 import { createIct4Overlay } from './ict-models/ict-4/overlay-2.ts';
 import { createIct1Overlay } from './ict-models/ict-1/overlay.ts';
@@ -209,20 +210,25 @@ assistantPanel = mountAiSetupPanel(() => {
   } satisfies AiSetupContext;
 }, async () => {
   const widget = grid.getActiveWidget();
-  const blob = await widget.getChart().screenshotBlob();
+  const chart = widget.getChart();
+  const blob = await chart.screenshotBlob();
   if (!blob) return null;
   const widgets = grid.getWidgets();
   const setup = setups.get(widget);
-  return {
-    blob,
+  const layerToggles = setup?.state ?? { base: false, ict1: false, ict2: false, ict4: false };
+  return buildChartScreenshotLayerBundle({
+    screenshot: blob,
     chart: {
       chartIndex: Math.max(1, widgets.indexOf(widget) + 1),
       provider: 'Coinbase',
       symbol: widget.getSymbol(),
       timeframe: widget.getTimeframe(),
-      activeModels: setup?.state ?? { base: false, ict1: false, ict2: false, ict4: false },
+      activeModels: layerToggles,
     },
-  };
+    layerToggles,
+    bars: chart.getData(),
+    visibleTimeRange: chart.getVisibleTimeRange() ?? null,
+  });
 });
 
 if (gridBar && !gridBar.querySelector('.ai-setup-toggle')) {

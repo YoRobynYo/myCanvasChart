@@ -1,4 +1,5 @@
 import { RefreshAwareQueue } from './refresh-aware-queue.ts';
+import type { ChartScreenshotLayerBundle } from './chart-layer-bundle.ts';
 
 export type AiSetupChartContext = {
   chartIndex: number;
@@ -21,10 +22,7 @@ export type AiSetupPanelHandle = {
   destroy(): void;
 };
 
-export type LocalChartCapture = {
-  blob: Blob;
-  chart: AiSetupChartContext;
-};
+export type LocalChartCapture = ChartScreenshotLayerBundle;
 
 type ReferenceMatch = {
   kind: 'concept' | 'indicator';
@@ -106,7 +104,7 @@ export function mountAiSetupPanel(
     </form>
     <section class="ai-setup-panel__capture" aria-label="Local chart screenshot preview">
       <button class="ai-setup-panel__capture-button" type="button">Capture active chart</button>
-      <p class="ai-setup-panel__capture-status" role="status" aria-live="polite">Local preview only. Capture does not send the image; copy or download it only if you choose.</p>
+      <p class="ai-setup-panel__capture-status" role="status" aria-live="polite">Capture builds a local screenshot + enabled-layer data bundle. No AI endpoint receives it.</p>
     </section>
     <div class="ai-setup-panel__messages" aria-live="polite">
       <p class="ai-setup-message ai-setup-message--assistant">This first LuxAlgo connection looks up public Library references. It does not call Quant or analyze TradeCanvas candle data.</p>
@@ -261,7 +259,7 @@ export function mountAiSetupPanel(
     captureBlob = undefined;
     captureCard?.remove();
     captureCard = undefined;
-    captureStatus.textContent = 'Local preview only. Capture does not send the image; copy or download it only if you choose.';
+    captureStatus.textContent = 'Capture builds a local screenshot + enabled-layer data bundle. No AI endpoint receives it.';
   };
 
   const onCapture = async () => {
@@ -271,11 +269,11 @@ export function mountAiSetupPanel(
     captureStatus.textContent = 'Capturing the active chart locally…';
     try {
       const captured = await captureActiveChart();
-      if (!captured?.blob.size) throw new Error('The chart did not provide an image.');
+      if (!captured?.screenshot.size) throw new Error('The chart did not provide an image.');
 
       clearCapturePreview();
-      captureBlob = captured.blob;
-      captureObjectUrl = URL.createObjectURL(captured.blob);
+      captureBlob = captured.screenshot;
+      captureObjectUrl = URL.createObjectURL(captured.screenshot);
       const card = document.createElement('article');
       card.className = 'ai-setup-message ai-setup-message--assistant ai-setup-capture-preview';
       const heading = document.createElement('strong');
@@ -284,7 +282,15 @@ export function mountAiSetupPanel(
       image.src = captureObjectUrl;
       image.alt = `Local preview of chart ${captured.chart.chartIndex}, ${captured.chart.symbol}, ${captured.chart.timeframe}`;
       const note = document.createElement('small');
-      note.textContent = 'This chart-only image stays in Velanta until you choose to copy or download it. Copy replaces the system clipboard; paste and submit it in LuxAlgo Quant only if you choose. Capture never sends it automatically.';
+      note.textContent = 'The screenshot and layer results are bundled locally and shown below. Copy/download transfers only the image—not the layer data. Nothing is sent to an AI endpoint; Quant will receive only the image if you attach and submit it there.';
+      const layerDetails = document.createElement('details');
+      layerDetails.className = 'ai-setup-capture-preview__layer-data';
+      const layerSummary = document.createElement('summary');
+      const enabledCount = Object.values(captured.chart.activeModels).filter(Boolean).length;
+      layerSummary.textContent = `Inspect bundled layer data (${enabledCount} enabled)`;
+      const layerJson = document.createElement('pre');
+      layerJson.textContent = JSON.stringify(captured.context, null, 2);
+      layerDetails.append(layerSummary, layerJson);
       const downloadLink = document.createElement('a');
       downloadLink.className = 'ai-setup-capture-preview__download';
       downloadLink.href = captureObjectUrl;
@@ -309,7 +315,7 @@ export function mountAiSetupPanel(
         captureStatus.textContent = 'Copying the chart image to this clipboard…';
         try {
           await navigator.clipboard.write([new ClipboardItem({ 'image/png': captureBlob })]);
-          captureStatus.textContent = 'Copied to clipboard. Switch to LuxAlgo Quant and paste; it is not sent until you submit it there.';
+          captureStatus.textContent = 'Copied the screenshot image only. The structured layer data remains local in this preview.';
         } catch {
           captureStatus.textContent = 'The browser could not copy the image. Download it instead, then attach it to Quant.';
         } finally {
@@ -321,11 +327,11 @@ export function mountAiSetupPanel(
       clearButton.className = 'ai-setup-capture-preview__clear';
       clearButton.textContent = 'Clear preview';
       clearButton.addEventListener('click', clearCapturePreview, { once: true });
-      card.append(heading, image, note, copyButton, downloadLink, clearButton);
+      card.append(heading, image, note, layerDetails, copyButton, downloadLink, clearButton);
       captureCard = card;
       messages.append(card);
       messages.scrollTop = messages.scrollHeight;
-      captureStatus.textContent = 'Chart-only preview captured locally. Copy or download it only if you choose; nothing was uploaded.';
+      captureStatus.textContent = 'Screenshot and enabled-layer results bundled locally. Nothing was uploaded.';
     } catch (error) {
       captureStatus.textContent = error instanceof Error
         ? `Could not capture the chart preview: ${error.message}`

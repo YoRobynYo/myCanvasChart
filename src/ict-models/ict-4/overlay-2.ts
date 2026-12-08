@@ -23,7 +23,7 @@ const LABEL_FONT = '600 10px system-ui, -apple-system, "Segoe UI", sans-serif';
 const LABEL_PADDING_X = 5;
 const LABEL_LINE_HEIGHT = 11;
 const LABEL_CLEARANCE = 4;
-const ORDER_BLOCK_SETTINGS = {
+export const ICT4_ORDER_BLOCK_SETTINGS = {
   ...DEFAULT_REFERENCE_ORDER_BLOCK_SETTINGS,
   internalLength: 5,
   swingLength: 50,
@@ -251,7 +251,7 @@ export function createIct4Overlay(): OverlayPlugin {
       const visibleFrom = Math.max(0, Math.floor(scale.visible.from));
       const visibleTo = Math.min(candles.length - 1, Math.ceil(scale.visible.to));
       ctx.save();
-      for (const block of analyzeReferenceOrderBlocks(candles, ORDER_BLOCK_SETTINGS).slice(-ORDER_BLOCK_SETTINGS.maxOrderBlocks)) {
+      for (const block of analyzeReferenceOrderBlocks(candles, ICT4_ORDER_BLOCK_SETTINGS).slice(-ICT4_ORDER_BLOCK_SETTINGS.maxOrderBlocks)) {
         drawOrderBlock(ctx, block, scale, visibleFrom, visibleTo);
       }
       const breaks = detectStructureBreaks(candles)
