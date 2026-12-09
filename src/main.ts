@@ -41,6 +41,19 @@ const widget = new ChartWidget(container, {
   // Runs once the chart is built. Indicators and the drawing sidebar are on by
   // default; these two are only a starting point (Indicators button to add more).
   onReady: (chart, w) => {
+    // Keep zoom separate from the layout/multiscreen control. The library places
+    // host controls beside the chart controls and folds them into More on narrow screens.
+    w.addToolbarDropdown({
+      id: 'chart-zoom',
+      label: 'Chart zoom',
+      text: '+/−',
+      side: 'left',
+      items: () => [
+        { label: 'Zoom in', icon: 'plus', onSelect: () => chart.zoomIn() },
+        { label: 'Zoom out', icon: 'minus', onSelect: () => chart.zoomOut() },
+        { label: 'Fit all candles', onSelect: () => chart.fitContent() },
+      ],
+    });
     chart.addIndicator('ema', { period: 50 });
     chart.addIndicator('rsi', { period: 14 });
     if (window.innerWidth >= WIDE_SCREEN_PX) w.openPanel('watchlist');
